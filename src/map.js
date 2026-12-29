@@ -14,7 +14,8 @@
     basin: {
       id: "basin",
       name: "SUNLIT SINTER BASIN",
-      subtitle: "Central Geothermal Valley",
+      subtitle: "Central Geothermal Valley • High Friction",
+      frictionState: "high",
       accent: POLARITIES[0].color,
       ventXs: [160, 390, 640, 890, 1120],
       platforms: [
@@ -37,7 +38,8 @@
     obsidian: {
       id: "obsidian",
       name: "OBSIDIAN GLASSWAY",
-      subtitle: "Western Chasm Bridges",
+      subtitle: "Western Chasm Bridges • Zero Friction",
+      frictionState: "zero",
       accent: POLARITIES[1].color,
       ventXs: [280, 640, 1000],
       platforms: [
@@ -59,7 +61,8 @@
     sanctuary: {
       id: "sanctuary",
       name: "PRISMATIC SANCTUARY",
-      subtitle: "Eastern Multi-Tier Observatory",
+      subtitle: "Eastern Multi-Tier Observatory • High Friction",
+      frictionState: "high",
       accent: COLORS.prismEdge,
       ventXs: [240, 510, 770, 1040],
       platforms: [
@@ -87,6 +90,10 @@
 
     getRoom() {
       return ROOMS[this.currentRoomId] || ROOMS.basin;
+    }
+
+    getFrictionState() {
+      return this.getRoom().frictionState || "high";
     }
 
     setRoom(roomId) {

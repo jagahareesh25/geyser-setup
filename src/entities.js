@@ -148,10 +148,15 @@
       }
 
       // Horizontal keyboard movement (ArrowLeft/A and ArrowRight/D)
+      // Adapts acceleration, braking, and sliding to the room's frictionState ("high" vs "zero")
+      const frictionState = map ? map.getFrictionState() : "high";
+      const isZeroFriction = frictionState === "zero";
       const moveX = input.getMoveX();
+
       if (moveX !== 0) {
         const reversing = this.vx !== 0 && Math.sign(moveX) !== Math.sign(this.vx);
-        const accel = PLAYER.accel * (reversing ? PLAYER.turnBoost : 1);
+        const baseAccel = isZeroFriction ? PLAYER.accel * 0.55 : PLAYER.accel * 1.15;
+        const accel = baseAccel * (!isZeroFriction && reversing ? PLAYER.turnBoost : 1);
         this.vx += moveX * accel * dt;
 
         if (moveX !== this.facing) {
@@ -159,11 +164,13 @@
           this.squashX = 0.86;
           this.squashY = 1.12;
         }
-      } else {
-        const damp = Math.exp(-PLAYER.friction * dt);
+      } else if (!isZeroFriction) {
+        // High friction: crisp exponential braking
+        const damp = Math.exp(-PLAYER.friction * 1.45 * dt);
         this.vx *= damp;
         if (Math.abs(this.vx) < 4) this.vx = 0;
       }
+      // Zero friction: velocity is preserved so the player slides continuously!
 
       if (Math.abs(this.vx) > PLAYER.maxSpeed) {
         this.vx = Math.sign(this.vx) * PLAYER.maxSpeed;

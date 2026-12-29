@@ -718,12 +718,13 @@
         HEIGHT - 24
       );
 
-      // Current room & two-filter polariscope readout
+      // Current room, friction state & two-filter polariscope readout
       const room = this.map.getRoom();
+      const frictionLabel = room.frictionState === "zero" ? "ZERO FRICTION (SLIDE)" : "HIGH FRICTION";
       ctx.textAlign = "left";
       ctx.fillStyle = room.accent;
       ctx.font = "700 12px 'Segoe UI', system-ui, sans-serif";
-      ctx.fillText(`ROOM: ${room.name}`, 24, 96);
+      ctx.fillText(`ROOM: ${room.name}  •  ${frictionLabel}`, 24, 96);
 
       ctx.fillStyle = COLORS.textMuted;
       ctx.fillText(
