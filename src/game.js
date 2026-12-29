@@ -61,10 +61,12 @@
       this.refractTicks = 0;
       this.burstCount = 0;
 
-      // Spawner timers
+      // Spawner & timed pressure cycle state
       this.ventSpawnTimer = 0.8;
       this.prismSpawnTimer = 1.6;
       this.ambientTimer = 0.9;
+      this.pressurePhase = "CALM"; // "CALM" | "WARNING" | "SURGE"
+      this.pressureTimer = 8.0;
 
       // Interactive UI button hitboxes (virtual world coords)
       this.uiButtons = {
@@ -154,6 +156,8 @@
 
       this.ventSpawnTimer = 0.7;
       this.prismSpawnTimer = 1.4;
+      this.pressurePhase = "CALM";
+      this.pressureTimer = 8.0;
       this._spawnPrism();
     }
 
@@ -301,7 +305,8 @@
         }
       }
 
-      // Update wave directors
+      // Update timed geyser pressure cycle & wave directors
+      this._updatePressureCycle(dt);
       this._updateVentDirector(dt);
       this._updatePrisms(dt);
 
@@ -382,20 +387,46 @@
       return Math.min(1, this.elapsedRun / 90);
     }
 
+    _updatePressureCycle(dt) {
+      this.pressureTimer -= dt;
+      if (this.pressureTimer > 0) return;
+
+      if (this.pressurePhase === "CALM") {
+        this.pressurePhase = "WARNING";
+        this.pressureTimer = 3.2;
+      } else if (this.pressurePhase === "WARNING") {
+        this.pressurePhase = "SURGE";
+        this.pressureTimer = 6.5;
+        this.renderer.addShake(7, 0.28);
+        this.renderer.addFlash(COLORS.danger, 0.22);
+      } else {
+        this.pressurePhase = "CALM";
+        this.pressureTimer = 8.0;
+      }
+    }
+
     _updateVentDirector(dt) {
       const diff = this._getDifficulty();
+      const surgeMult = this.pressurePhase === "SURGE" ? 0.58 : 1.0;
       this.ventSpawnTimer -= dt;
       if (this.ventSpawnTimer > 0) return;
 
       const idleVents = this.vents.filter((v) => v.state === "idle");
       if (idleVents.length > 0) {
-        // Occasionally fire 2 vents as intensity rises (never all at once)
-        const maxSimultaneous = Math.min(this.vents.length, diff > 0.55 ? 3 : 2);
+        const maxSimultaneous =
+          this.pressurePhase === "SURGE"
+            ? Math.min(this.vents.length, 4)
+            : Math.min(this.vents.length, diff > 0.55 ? 3 : 2);
         const activeCount = this.vents.length - idleVents.length;
         const canLaunch = Math.max(0, maxSimultaneous - activeCount);
 
         if (canLaunch > 0) {
-          const burstCount = diff > 0.22 && canLaunch >= 2 && Math.random() < 0.25 + diff * 0.3 ? 2 : 1;
+          const burstCount =
+            this.pressurePhase === "SURGE" && canLaunch >= 2
+              ? 2
+              : diff > 0.22 && canLaunch >= 2 && Math.random() < 0.25 + diff * 0.3
+              ? 2
+              : 1;
           for (let i = 0; i < burstCount && idleVents.length > 0; i++) {
             const pickIdx = Math.floor(Math.random() * idleVents.length);
             const vent = idleVents.splice(pickIdx, 1)[0];
@@ -409,7 +440,7 @@
         }
       }
 
-      const interval = VENTS.baseInterval - diff * (VENTS.baseInterval - VENTS.minInterval);
+      const interval = (VENTS.baseInterval - diff * (VENTS.baseInterval - VENTS.minInterval)) * surgeMult;
       this.ventSpawnTimer = interval * (0.85 + Math.random() * 0.3);
     }
 
@@ -765,6 +796,34 @@
         24,
         114
       );
+
+      // Timed geyser pressure cycle indicator & visual route warning
+      if (this.pressurePhase === "WARNING") {
+        const pulse = 0.55 + 0.45 * Math.sin(this.time * 14);
+        ctx.save();
+        ctx.globalAlpha = pulse;
+        ctx.fillStyle = COLORS.danger;
+        ctx.font = "800 13px 'Segoe UI', system-ui, sans-serif";
+        ctx.fillText(`⚠ PRESSURE SURGE IN ${this.pressureTimer.toFixed(1)}s`, 24, 134);
+        // Subtle pulsing warning line along the playable route
+        ctx.strokeStyle = COLORS.danger;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([12, 10]);
+        ctx.beginPath();
+        ctx.moveTo(60, App.CONFIG.GROUND_WALK_Y);
+        ctx.lineTo(WIDTH - 60, App.CONFIG.GROUND_WALK_Y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      } else if (this.pressurePhase === "SURGE") {
+        ctx.fillStyle = POLARITIES[1].color;
+        ctx.font = "800 13px 'Segoe UI', system-ui, sans-serif";
+        ctx.fillText(`🔥 HIGH PRESSURE SURGE (${this.pressureTimer.toFixed(1)}s)`, 24, 134);
+      } else {
+        ctx.fillStyle = POLARITIES[0].color;
+        ctx.font = "600 12px 'Segoe UI', system-ui, sans-serif";
+        ctx.fillText(`PRESSURE: CALM (${this.pressureTimer.toFixed(0)}s)`, 24, 134);
+      }
 
       if (this.map.roomBannerTimer > 0) {
         const alpha = Math.min(1, this.map.roomBannerTimer * 1.4);
