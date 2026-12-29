@@ -135,17 +135,12 @@
       const world = this._updatePointerCoords(event);
       this.pointer.down = true;
       this.pointer.moved = false;
-      this.controlMode = "pointer";
       this.pointerClicks.push({ x: world.x, y: world.y, button: event.button });
     }
 
     _onPointerMove(event) {
       this._updatePointerCoords(event);
       this.pointer.moved = true;
-      // Touch only switches to pointer when pressed; mouse smoothly steers inside canvas
-      if (event.pointerType !== "touch" || this.pointer.down) {
-        this.controlMode = "pointer";
-      }
     }
 
     _onPointerUp() {
@@ -162,11 +157,16 @@
       event.preventDefault();
     }
 
-    getMoveAxis() {
+    getMoveX() {
       let x = 0;
-      let y = 0;
       if (this.keys.has("KeyA") || this.keys.has("ArrowLeft")) x -= 1;
       if (this.keys.has("KeyD") || this.keys.has("ArrowRight")) x += 1;
+      return x;
+    }
+
+    getMoveAxis() {
+      let x = this.getMoveX();
+      let y = 0;
       if (this.keys.has("KeyW") || this.keys.has("ArrowUp")) y -= 1;
       if (this.keys.has("KeyS") || this.keys.has("ArrowDown")) y += 1;
 

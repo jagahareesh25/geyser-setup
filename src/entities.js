@@ -5,6 +5,7 @@
   const {
     WIDTH,
     GROUND_Y,
+    GROUND_WALK_Y,
     PLAY_MARGIN_X,
     PLAY_MIN_Y,
     PLAY_MAX_Y,
@@ -16,8 +17,10 @@
   } = App.CONFIG;
 
   /**
-   * Player-controlled Polariscope Lens.
-   * Switches between orthogonal polarization bands (0° Cyan / 90° Amber).
+   * Playable Geothermal Explorer character carrying a handheld Polariscope lens.
+   * Supports smooth left/right keyboard movement (A/D, ArrowLeft/ArrowRight),
+   * turnaround boost, idle breathing/blinking, walk cycle, flowing scarf physics,
+   * and polarity-flip animation.
    */
   class PlayerLens {
     constructor() {
@@ -26,7 +29,8 @@
 
     reset() {
       this.x = WIDTH * 0.5;
-      this.y = 330;
+      this.feetY = GROUND_WALK_Y;
+      this.y = this.feetY - 38;
       this.vx = 0;
       this.vy = 0;
       this.radius = PLAYER.radius;
@@ -38,61 +42,124 @@
       this.shields = PLAYER.maxShields;
       this.invulnTimer = 0;
       this.refractGlow = 0;
-      this.pulsePhase = 0;
+
+      // Animation state
+      this.facing = 1; // 1 = right, -1 = left
+      this.facingScale = 1;
+      this.walkPhase = 0;
+      this.moveBlend = 0; // 0 = idle, 1 = full run
+      this.idleTime = 0;
       this.tilt = 0;
+      this.squashX = 1;
+      this.squashY = 1;
+      this.hopY = 0;
+      this.hopVel = 0;
+      this.stepAccum = 0;
+      this.blinkTimer = 2.6;
+      this.isBlinking = false;
+      this.pulsePhase = 0;
+      this.scarfWave = 0;
     }
 
     flip() {
       if (this.flipCooldown > 0) return false;
       this.polarity = 1 - this.polarity;
       this.flipCooldown = PLAYER.flipCooldown;
+      // Cute tactile hop & subtle squash impulse when switching polarity
+      if (this.hopY >= -2) {
+        this.hopVel = -185;
+        this.squashX = 0.88;
+        this.squashY = 1.14;
+      }
       return true;
     }
 
-    update(dt, input) {
+    /**
+     * Gentle ambient animation used on the title screen so the explorer
+     * breathes, blinks, and sways in the warm geothermal breeze.
+     */
+    updateIdle(dt) {
+      this.idleTime += dt;
+      this.pulsePhase += dt * 3.8;
+      this.scarfWave += dt * 4.5;
+      this.moveBlend *= Math.exp(-8 * dt);
+      this.tilt *= Math.exp(-8 * dt);
+      this._updateBlink(dt);
+      this._updateSprings(dt);
+      this.y = this.feetY - 38 + this.hopY;
+    }
+
+    _updateBlink(dt) {
+      this.blinkTimer -= dt;
+      if (this.blinkTimer <= 0) {
+        if (this.isBlinking) {
+          this.isBlinking = false;
+          this.blinkTimer = 2.4 + Math.random() * 2.6;
+        } else {
+          this.isBlinking = true;
+          this.blinkTimer = 0.12;
+        }
+      }
+    }
+
+    _updateSprings(dt) {
+      // Recover squash-and-stretch smoothly back to (1, 1)
+      const k = Math.min(1, dt * 15);
+      this.squashX += (1 - this.squashX) * k;
+      this.squashY += (1 - this.squashY) * k;
+
+      // Mini flip hop physics
+      if (this.hopY < 0 || this.hopVel < 0) {
+        this.hopVel += 1120 * dt;
+        this.hopY += this.hopVel * dt;
+        if (this.hopY >= 0) {
+          this.hopY = 0;
+          this.hopVel = 0;
+          this.squashX = 1.14;
+          this.squashY = 0.88;
+        }
+      }
+
+      // Smoothly ease facing scale for snappy yet soft turnarounds
+      this.facingScale += (this.facing - this.facingScale) * Math.min(1, dt * 16);
+    }
+
+    update(dt, input, particles) {
+      this.idleTime += dt;
       this.pulsePhase += dt * 4.2;
       if (this.flipCooldown > 0) this.flipCooldown = Math.max(0, this.flipCooldown - dt);
       if (this.invulnTimer > 0) this.invulnTimer = Math.max(0, this.invulnTimer - dt);
       this.refractGlow = Math.max(0, this.refractGlow - dt * 3.8);
 
-      // Smooth reticle rotation toward active polarization angle
+      // Smooth polarizer reticle rotation
       const targetAngle = POLARITIES[this.polarity].angleRad;
-      const angleDiff = targetAngle - this.displayAngle;
-      this.displayAngle += angleDiff * Math.min(1, dt * 18);
+      this.displayAngle += (targetAngle - this.displayAngle) * Math.min(1, dt * 18);
 
-      if (input.controlMode === "pointer" && input.pointer.active) {
-        const tx = Math.max(PLAY_MARGIN_X, Math.min(WIDTH - PLAY_MARGIN_X, input.pointer.x));
-        const ty = Math.max(PLAY_MIN_Y, Math.min(PLAY_MAX_Y, input.pointer.y));
-        const prevX = this.x;
-        const prevY = this.y;
-        const follow = Math.min(1, dt * PLAYER.pointerFollowRate);
-        this.x += (tx - this.x) * follow;
-        this.y += (ty - this.y) * follow;
-        this.vx = (this.x - prevX) / Math.max(0.001, dt);
-        this.vy = (this.y - prevY) / Math.max(0.001, dt);
+      // Horizontal keyboard movement (ArrowLeft/A and ArrowRight/D)
+      const moveX = input.getMoveX();
+      if (moveX !== 0) {
+        const reversing = this.vx !== 0 && Math.sign(moveX) !== Math.sign(this.vx);
+        const accel = PLAYER.accel * (reversing ? PLAYER.turnBoost : 1);
+        this.vx += moveX * accel * dt;
+
+        if (moveX !== this.facing) {
+          this.facing = moveX;
+          this.squashX = 0.86;
+          this.squashY = 1.12;
+        }
       } else {
-        const axis = input.getMoveAxis();
-        if (axis.x !== 0 || axis.y !== 0) {
-          this.vx += axis.x * PLAYER.accel * dt;
-          this.vy += axis.y * PLAYER.accel * dt;
-        } else {
-          const damp = Math.exp(-PLAYER.friction * dt);
-          this.vx *= damp;
-          this.vy *= damp;
-        }
-
-        const speed = Math.hypot(this.vx, this.vy);
-        if (speed > PLAYER.maxSpeed) {
-          const scale = PLAYER.maxSpeed / speed;
-          this.vx *= scale;
-          this.vy *= scale;
-        }
-
-        this.x += this.vx * dt;
-        this.y += this.vy * dt;
+        const damp = Math.exp(-PLAYER.friction * dt);
+        this.vx *= damp;
+        if (Math.abs(this.vx) < 4) this.vx = 0;
       }
 
-      // Clamp within single-screen playfield
+      if (Math.abs(this.vx) > PLAYER.maxSpeed) {
+        this.vx = Math.sign(this.vx) * PLAYER.maxSpeed;
+      }
+
+      this.x += this.vx * dt;
+
+      // Clamp cleanly within the geothermal terrace bounds
       if (this.x < PLAY_MARGIN_X) {
         this.x = PLAY_MARGIN_X;
         this.vx = Math.max(0, this.vx);
@@ -100,112 +167,319 @@
         this.x = WIDTH - PLAY_MARGIN_X;
         this.vx = Math.min(0, this.vx);
       }
-      if (this.y < PLAY_MIN_Y) {
-        this.y = PLAY_MIN_Y;
-        this.vy = Math.max(0, this.vy);
-      } else if (this.y > PLAY_MAX_Y) {
-        this.y = PLAY_MAX_Y;
-        this.vy = Math.min(0, this.vy);
+
+      // Animation blending based on ground speed
+      const speedRatio = Math.min(1, Math.abs(this.vx) / PLAYER.maxSpeed);
+      this.moveBlend += (speedRatio - this.moveBlend) * Math.min(1, dt * 12);
+
+      // Walk cycle frequency scales naturally with movement speed
+      if (speedRatio > 0.04) {
+        this.walkPhase += dt * (6 + speedRatio * 10);
+        this.stepAccum += dt * (1.8 + speedRatio * 3.8);
+        if (particles && this.stepAccum >= 1 && this.hopY >= -2) {
+          this.stepAccum = 0;
+          particles.spawnSteam(
+            this.x - this.facing * 8 + (Math.random() - 0.5) * 6,
+            this.feetY - 2,
+            "rgba(224, 212, 186, 0.36)",
+            0.65
+          );
+        }
+      } else {
+        this.stepAccum = 0.6;
       }
 
-      const targetTilt = Math.max(-0.22, Math.min(0.22, this.vx * 0.00038));
+      this.scarfWave += dt * (4.4 + speedRatio * 10.5);
+
+      const targetTilt = (this.vx / PLAYER.maxSpeed) * 0.16;
       this.tilt += (targetTilt - this.tilt) * Math.min(1, dt * 12);
+
+      this._updateBlink(dt);
+      this._updateSprings(dt);
+
+      // Keep collision center synced to character torso
+      this.y = this.feetY - 38 + this.hopY;
     }
 
     draw(renderer, resonanceRatio, time) {
       const ctx = renderer.ctx;
       const band = POLARITIES[this.polarity];
 
-      // Subtle invulnerability blink
+      // Subtle grounded shadow anchored on the terrace even during flip hop
+      const shadowScale = Math.max(0.65, 1 + this.hopY * 0.008);
+      ctx.save();
+      ctx.fillStyle = "rgba(7, 18, 26, 0.44)";
+      ctx.beginPath();
+      ctx.ellipse(this.x, this.feetY + 2, 24 * shadowScale, 6.5 * shadowScale, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Blink softly when invulnerable after taking damage
       if (this.invulnTimer > 0 && Math.floor(time * 18) % 2 === 0) {
         ctx.save();
         ctx.globalAlpha = 0.42;
-        this._drawLens(renderer, ctx, band, resonanceRatio);
+        this._drawExplorer(renderer, ctx, band, resonanceRatio);
         ctx.restore();
         return;
       }
-      this._drawLens(renderer, ctx, band, resonanceRatio);
+      this._drawExplorer(renderer, ctx, band, resonanceRatio);
     }
 
-    _drawLens(renderer, ctx, band, resonanceRatio) {
-      const glowRadius = this.radius * (2.25 + this.refractGlow * 0.9 + Math.sin(this.pulsePhase) * 0.08);
-      renderer.drawGlowCircle(this.x, this.y, glowRadius, band.glow);
+    _drawExplorer(renderer, ctx, band, resonanceRatio) {
+      const speedNorm = this.moveBlend;
+      const stride = Math.sin(this.walkPhase) * speedNorm;
+      const walkBob = Math.abs(Math.sin(this.walkPhase)) * 5.5 * speedNorm;
+      const breath = Math.sin(this.idleTime * 2.8) * 1.6 * (1 - speedNorm * 0.65);
+
+      // Soft aura around the character matching active polarity
+      const auraR = 54 + this.refractGlow * 28 + Math.sin(this.pulsePhase) * 3;
+      renderer.drawGlowCircle(this.x, this.y - 4, auraR, band.soft);
 
       ctx.save();
-      ctx.translate(this.x, this.y);
+      // Anchor transform at feet for natural lean, hop, and squash-stretch
+      ctx.translate(this.x, this.feetY + this.hopY);
+      ctx.rotate(this.tilt);
+      ctx.scale(this.facingScale * this.squashX, this.squashY);
 
-      // Resonance charge arc around the outer bezel
-      const ringR = this.radius + 11;
-      ctx.strokeStyle = "rgba(180, 224, 240, 0.16)";
-      ctx.lineWidth = 3;
+      // --- Flowing polarity-tinted scarf trailing behind collar ---
+      this._drawScarf(ctx, band, speedNorm, walkBob, breath);
+
+      // --- Back leg ---
+      this._drawLeg(ctx, -6, -24 - walkBob * 0.3, -stride * 13, -Math.max(0, -stride) * 4, "#1e323f", "#332924");
+
+      // --- Back arm ---
+      this._drawArm(ctx, -10, -48 - walkBob + breath, stride * 0.62, "#c8beb0");
+
+      // --- Expedition backpack ---
+      ctx.fillStyle = "#4d4134";
+      ctx.strokeStyle = "rgba(232, 206, 162, 0.32)";
+      ctx.lineWidth = 1.4;
+      renderer.drawRoundRect(-23, -53 - walkBob + breath, 12, 24, 5, "#4d4134", "rgba(232, 206, 162, 0.32)", 1.3);
+      // Small brass canister on pack
+      ctx.fillStyle = COLORS.brass;
+      ctx.fillRect(-20, -48 - walkBob + breath, 5, 11);
+
+      // --- Front leg ---
+      this._drawLeg(ctx, 6, -24 - walkBob * 0.3, stride * 13, -Math.max(0, stride) * 4, "#274152", "#47372e");
+
+      // --- Insulated expedition parka torso ---
+      const torsoY = -55 - walkBob + breath;
+      const coatGrad = ctx.createLinearGradient(-15, torsoY, 15, torsoY + 34);
+      coatGrad.addColorStop(0, "#f0ebe1");
+      coatGrad.addColorStop(0.55, "#dfd5c5");
+      coatGrad.addColorStop(1, "#b8ac98");
+      ctx.fillStyle = coatGrad;
+      ctx.strokeStyle = "#3c3732";
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.arc(0, 0, ringR, 0, Math.PI * 2);
+      ctx.moveTo(-12, torsoY + 2);
+      ctx.quadraticCurveTo(0, torsoY - 4, 12, torsoY + 2);
+      ctx.lineTo(15, torsoY + 31);
+      ctx.quadraticCurveTo(0, torsoY + 35, -15, torsoY + 31);
+      ctx.closePath();
+      ctx.fill();
       ctx.stroke();
 
-      if (resonanceRatio > 0.005) {
+      // Parka brass utility belt & center placket
+      ctx.fillStyle = "#4b3d30";
+      ctx.fillRect(-14, torsoY + 22, 28, 5);
+      ctx.fillStyle = COLORS.brass;
+      ctx.fillRect(1, torsoY + 21.5, 6, 6);
+      ctx.fillStyle = band.color;
+      ctx.fillRect(0, torsoY + 4, 3, 17);
+
+      // --- Explorer head & hood/helmet ---
+      const headY = torsoY - 14;
+      // Warm face
+      ctx.fillStyle = "#f2ccb0";
+      ctx.beginPath();
+      ctx.arc(2, headY, 12.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Protective explorer beanie / brass-rimmed helmet
+      const hatGrad = ctx.createLinearGradient(-12, headY - 14, 14, headY + 2);
+      hatGrad.addColorStop(0, "#2f5369");
+      hatGrad.addColorStop(1, "#182f3e");
+      ctx.fillStyle = hatGrad;
+      ctx.strokeStyle = "rgba(218, 200, 160, 0.35)";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(0, headY - 2, 13.5, Math.PI * 0.96, Math.PI * 2.08);
+      ctx.lineTo(14, headY - 2);
+      ctx.quadraticCurveTo(2, headY - 7, -13, headY - 1);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Glowing goggles perched on helmet brow (reflects active polarity!)
+      renderer.drawRoundRect(-1, headY - 12, 13, 6.5, 3, "#142633", COLORS.brass, 1.3);
+      ctx.fillStyle = band.color;
+      ctx.beginPath();
+      ctx.ellipse(5.5, headY - 8.7, 4.4, 2, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Expressive eyes (blink naturally!)
+      ctx.fillStyle = "#1d2933";
+      if (this.isBlinking) {
+        ctx.fillRect(4, headY + 0.5, 4, 1.4);
+        ctx.fillRect(10, headY + 0.5, 3.2, 1.4);
+      } else {
+        ctx.beginPath();
+        ctx.arc(6, headY + 1, 1.75, 0, Math.PI * 2);
+        ctx.arc(11.3, headY + 1, 1.45, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.arc(6.5, headY + 0.4, 0.55, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Subtle rosy cheek from cold geothermal mountain air
+      ctx.fillStyle = "rgba(228, 128, 118, 0.36)";
+      ctx.beginPath();
+      ctx.ellipse(3.6, headY + 4.8, 2.8, 1.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Collar ring of scarf
+      renderer.drawRoundRect(-13, torsoY - 3, 27, 8, 4, band.color, "rgba(8, 22, 34, 0.4)", 1.2);
+
+      // --- Front arm holding the Polariscope Lens ---
+      ctx.save();
+      const shoulderX = 8;
+      const shoulderY = torsoY + 11;
+      const reachAngle = -0.35 + Math.sin(this.idleTime * 2.5) * 0.05 - stride * 0.14;
+      ctx.translate(shoulderX, shoulderY);
+      ctx.rotate(reachAngle);
+      ctx.fillStyle = "#ebe3d5";
+      ctx.strokeStyle = "#3c3732";
+      ctx.lineWidth = 1.4;
+      renderer.drawRoundRect(-3, -3.5, 22, 7.5, 3.8, "#ebe3d5", "#3c3732", 1.3);
+      // Glove
+      ctx.fillStyle = "#4d3c30";
+      ctx.beginPath();
+      ctx.arc(19, 0, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Handheld Polariscope Lens ring (displays crisp 0° Cyan or 90° Amber grating)
+      const lensX = 31;
+      const lensY = -1;
+      const lensR = 13.5;
+      renderer.drawGlowCircle(lensX, lensY, lensR * (1.85 + this.refractGlow * 0.8), band.glow);
+
+      // Brass resonance ring around lens
+      ctx.strokeStyle = "rgba(220, 240, 250, 0.25)";
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(lensX, lensY, lensR + 4.5, 0, Math.PI * 2);
+      ctx.stroke();
+      if (resonanceRatio > 0.01) {
         ctx.strokeStyle = resonanceRatio >= 0.85 ? COLORS.prismEdge : band.color;
-        ctx.lineWidth = 3.5;
+        ctx.lineWidth = 2.8;
         ctx.lineCap = "round";
         ctx.beginPath();
-        ctx.arc(0, 0, ringR, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * resonanceRatio);
+        ctx.arc(lensX, lensY, lensR + 4.5, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * resonanceRatio);
         ctx.stroke();
       }
 
-      // Outer brass housing
-      ctx.rotate(this.tilt);
-      ctx.fillStyle = "rgba(8, 22, 34, 0.86)";
+      ctx.fillStyle = "rgba(8, 22, 34, 0.88)";
       ctx.strokeStyle = COLORS.brass;
-      ctx.lineWidth = 2.8;
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
+      ctx.arc(lensX, lensY, lensR, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      // Inner tinted optical glass
-      const glassGrad = ctx.createRadialGradient(-6, -6, 2, 0, 0, this.radius - 4);
-      glassGrad.addColorStop(0, "rgba(255, 255, 255, 0.25)");
-      glassGrad.addColorStop(0.55, band.soft);
-      glassGrad.addColorStop(1, "rgba(6, 18, 28, 0.9)");
-      ctx.fillStyle = glassGrad;
-      ctx.beginPath();
-      ctx.arc(0, 0, this.radius - 4, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Rotating polarizer grating bars (horizontal = 0° Cyan, vertical = 90° Amber)
+      // Rotating polarizer bars inside the handheld lens
       ctx.save();
+      ctx.translate(lensX, lensY);
       ctx.rotate(this.displayAngle);
       ctx.beginPath();
-      ctx.arc(0, 0, this.radius - 5, 0, Math.PI * 2);
+      ctx.arc(0, 0, lensR - 2.5, 0, Math.PI * 2);
       ctx.clip();
-
       ctx.strokeStyle = band.color;
-      ctx.lineWidth = 2.5;
-      for (let y = -14; y <= 14; y += 7) {
-        ctx.globalAlpha = y === 0 ? 1 : 0.68;
+      ctx.lineWidth = 2;
+      for (let gy = -7; gy <= 7; gy += 4.5) {
         ctx.beginPath();
-        ctx.moveTo(-this.radius, y);
-        ctx.lineTo(this.radius, y);
+        ctx.moveTo(-lensR, gy);
+        ctx.lineTo(lensR, gy);
         ctx.stroke();
       }
       ctx.restore();
 
-      // Center optical jewel dot
       ctx.fillStyle = band.core;
       ctx.beginPath();
-      ctx.arc(0, 0, 4.2, 0, Math.PI * 2);
+      ctx.arc(lensX, lensY, 2.2, 0, Math.PI * 2);
       ctx.fill();
 
-      // Crisp cardinal ticks on bezel
-      ctx.strokeStyle = band.color;
-      ctx.lineWidth = 2;
-      for (let i = 0; i < 4; i++) {
-        const a = this.displayAngle + (i * Math.PI) / 2;
-        ctx.beginPath();
-        ctx.moveTo(Math.cos(a) * (this.radius - 2), Math.sin(a) * (this.radius - 2));
-        ctx.lineTo(Math.cos(a) * (this.radius + 5), Math.sin(a) * (this.radius + 5));
-        ctx.stroke();
-      }
+      ctx.restore();
+      ctx.restore();
+    }
 
+    _drawLeg(ctx, hipX, hipY, swingX, liftY, pantsColor, bootColor) {
+      ctx.save();
+      const footX = hipX + swingX;
+      const footY = -4 + liftY;
+      ctx.strokeStyle = pantsColor;
+      ctx.lineWidth = 7.5;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(hipX, hipY);
+      ctx.lineTo(footX, footY);
+      ctx.stroke();
+
+      // Sturdy hiking boot
+      ctx.fillStyle = bootColor;
+      ctx.beginPath();
+      ctx.ellipse(footX + 3, footY + 2, 7.5, 4.3, swingX * 0.015, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    _drawArm(ctx, shoulderX, shoulderY, swingAngle, color) {
+      ctx.save();
+      ctx.translate(shoulderX, shoulderY);
+      ctx.rotate(swingAngle);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 6.5;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(0, 17);
+      ctx.stroke();
+      ctx.fillStyle = "#4d3c30";
+      ctx.beginPath();
+      ctx.arc(0, 18, 3.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    _drawScarf(ctx, band, speedNorm, walkBob, breath) {
+      const startX = -10;
+      const startY = -55 - walkBob + breath;
+      const tailLen = 18 + speedNorm * 22;
+      const wave1 = Math.sin(this.scarfWave) * (4 + speedNorm * 4);
+      const wave2 = Math.cos(this.scarfWave - 1.1) * (6 + speedNorm * 5);
+
+      ctx.save();
+      ctx.strokeStyle = band.color;
+      ctx.lineWidth = 7;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(startX, startY);
+      ctx.bezierCurveTo(
+        startX - tailLen * 0.4,
+        startY + 4 + wave1,
+        startX - tailLen * 0.78,
+        startY + 11 + wave2,
+        startX - tailLen,
+        startY + 8 + wave1 * 0.9
+      );
+      ctx.stroke();
+
+      // Thin bright inner stripe for visual crispness
+      ctx.strokeStyle = band.core;
+      ctx.globalAlpha = 0.55;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
       ctx.restore();
     }
   }

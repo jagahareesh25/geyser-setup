@@ -66,7 +66,7 @@
 
       // Interactive UI button hitboxes (virtual world coords)
       this.uiButtons = {
-        play: { x: WIDTH * 0.5 - 120, y: 470, w: 240, h: 60 },
+        play: { x: WIDTH * 0.5 - 120, y: 396, w: 240, h: 56 },
         resume: { x: WIDTH * 0.5 - 120, y: 332, w: 240, h: 54 },
         restartPause: { x: WIDTH * 0.5 - 120, y: 400, w: 240, h: 54 },
         retry: { x: WIDTH * 0.5 - 124, y: 500, w: 248, h: 58 },
@@ -268,7 +268,7 @@
       }
 
       this.elapsedRun += dt;
-      this.player.update(dt, this.input);
+      this.player.update(dt, this.input, this.particles);
       this.particles.update(dt);
 
       // Combo decay timer
@@ -307,6 +307,7 @@
     }
 
     _updateAmbientScene(dt) {
+      this.player.updateIdle(dt);
       this.particles.update(dt);
       this.ambientTimer -= dt;
       if (this.ambientTimer <= 0) {
@@ -366,9 +367,10 @@
     }
 
     _spawnPrism() {
-      const marginX = PLAY_MARGIN_X + 70;
+      const marginX = PLAY_MARGIN_X + 36;
       const x = marginX + Math.random() * (WIDTH - marginX * 2);
-      const y = PLAY_MIN_Y + 46 + Math.random() * (PLAY_MAX_Y - PLAY_MIN_Y - 110);
+      // Spawn at reachable explorer chest-to-head height along the geothermal terrace
+      const y = App.CONFIG.GROUND_WALK_Y - 38 - Math.random() * 24;
       this.prisms.push(new App.OpticalPrism(x, y));
     }
 
@@ -509,10 +511,12 @@
       this.comboTimer = 0;
       this.hitstopTimer = 0.065;
 
-      // Knock away from the center of the offending vent
+      // Knock away from the center of the offending vent with a tactile recoil hop
       const pushDir = this.player.x < vent.x ? -1 : 1;
-      this.player.vx = pushDir * 360;
-      this.player.vy = -120;
+      this.player.vx = pushDir * 380;
+      this.player.hopVel = -210;
+      this.player.squashX = 1.16;
+      this.player.squashY = 0.84;
 
       this.audio.playHit();
       this.renderer.addShake(11, 0.28);
@@ -552,20 +556,18 @@
       // Layer 2: Soft steam wisps
       this.particles.drawSteam(ctx);
 
-      // Layer 3: Collectible prisms
+      // Layer 3: Sculpted natural geyserite rock vents grounded on sinter terrace
+      for (const vent of this.vents) {
+        vent.drawNozzle(r);
+      }
+
+      // Layer 4: Collectible prisms floating along the explorer path
       for (const prism of this.prisms) {
         prism.draw(r);
       }
 
-      // Layer 4: Player Polariscope Lens (shown during active run or paused snapshot)
-      if (this.state !== STATES.MENU) {
-        this.player.draw(r, this.resonance / 100, this.time);
-      }
-
-      // Layer 5: Sculpted natural geyserite rock vents grounded on sinter terrace
-      for (const vent of this.vents) {
-        vent.drawNozzle(r);
-      }
+      // Layer 5: Animated Polariscope Explorer walking along the terrace
+      this.player.draw(r, this.resonance / 100, this.time);
 
       // Layer 6: Foreground basalt boulders & hardy alpine sedge framing
       env.drawForegroundFraming(ctx);
@@ -687,7 +689,7 @@
       ctx.fillStyle = "rgba(210, 236, 245, 0.72)";
       ctx.font = "600 13px 'Segoe UI', system-ui, sans-serif";
       ctx.fillText(
-        "WASD / Arrows / Pointer: Move   •   Space / Click: Flip Polarity   •   P: Pause   •   M: Mute",
+        "A / D  or  ← / → : Move Left / Right   •   Space / Click: Flip Polarity   •   P: Pause   •   M: Mute",
         WIDTH * 0.5,
         HEIGHT - 24
       );
@@ -779,56 +781,56 @@
 
       // Decorative dual-polarity lens emblem above the title
       const cx = WIDTH * 0.5;
-      const emblemY = 178;
-      r.drawGlowCircle(cx - 26, emblemY, 64, POLARITIES[0].glow);
-      r.drawGlowCircle(cx + 26, emblemY, 64, POLARITIES[1].glow);
+      const emblemY = 128;
+      r.drawGlowCircle(cx - 26, emblemY, 58, POLARITIES[0].glow);
+      r.drawGlowCircle(cx + 26, emblemY, 58, POLARITIES[1].glow);
       ctx.strokeStyle = POLARITIES[0].color;
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.arc(cx - 18, emblemY, 26, 0, Math.PI * 2);
+      ctx.arc(cx - 18, emblemY, 24, 0, Math.PI * 2);
       ctx.stroke();
       ctx.strokeStyle = POLARITIES[1].color;
       ctx.beginPath();
-      ctx.arc(cx + 18, emblemY, 26, 0, Math.PI * 2);
+      ctx.arc(cx + 18, emblemY, 24, 0, Math.PI * 2);
       ctx.stroke();
 
       // Title
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillStyle = COLORS.textPrimary;
-      ctx.font = "800 58px 'Segoe UI', system-ui, sans-serif";
-      ctx.fillText(TITLE, cx, 268);
+      ctx.font = "800 56px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText(TITLE, cx, 206);
 
       ctx.fillStyle = COLORS.textMuted;
-      ctx.font = "500 20px 'Segoe UI', system-ui, sans-serif";
+      ctx.font = "500 19px 'Segoe UI', system-ui, sans-serif";
       ctx.fillText(
-        "Match your lens polarity to refract geyser plumes. Dodge opposite waves.",
+        "Walk the geothermal ridge, match lens polarity to refract plumes, and dodge opposite waves.",
         cx,
-        322
+        256
       );
 
       // Compact polarity key card
-      r.drawRoundRect(cx - 260, 360, 520, 74, 14, COLORS.panelBg, COLORS.panelBorder, 1.5);
+      r.drawRoundRect(cx - 265, 292, 530, 74, 14, COLORS.panelBg, COLORS.panelBorder, 1.5);
       // Cyan indicator
       ctx.fillStyle = POLARITIES[0].color;
       ctx.font = "700 15px 'Segoe UI', system-ui, sans-serif";
-      ctx.fillText("CYAN 0°   ═", cx - 150, 386);
+      ctx.fillText("CYAN 0°   ═", cx - 154, 318);
       // Amber indicator
       ctx.fillStyle = POLARITIES[1].color;
-      ctx.fillText("AMBER 90°   ║", cx, 386);
+      ctx.fillText("AMBER 90°   ║", cx, 318);
       // Prism indicator
       ctx.fillStyle = COLORS.prismEdge;
-      ctx.fillText("PRISMS   ◆", cx + 150, 386);
+      ctx.fillText("PRISMS   ◆", cx + 154, 318);
 
       ctx.fillStyle = COLORS.textMuted;
       ctx.font = "500 13px 'Segoe UI', system-ui, sans-serif";
-      ctx.fillText("WASD / Arrows / Mouse to Move   •   Space / Click to Flip Polarity", cx, 415);
+      ctx.fillText("A / D  or  ← / → : Move Left / Right   •   Space / Click: Flip Polarity", cx, 347);
 
-      // High score pill
+      // High score pill (placed above the standing explorer so silhouette stays clear)
       if (this.bestScore > 0) {
         ctx.fillStyle = COLORS.prismEdge;
         ctx.font = "700 15px 'Segoe UI', system-ui, sans-serif";
-        ctx.fillText(`BEST SCORE: ${this.bestScore.toLocaleString()}`, cx, 558);
+        ctx.fillText(`BEST SCORE: ${this.bestScore.toLocaleString()}`, cx, 476);
       }
 
       ctx.restore();

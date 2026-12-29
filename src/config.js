@@ -11,8 +11,9 @@
     WIDTH: 1280,
     HEIGHT: 720,
     GROUND_Y: 616,
+    GROUND_WALK_Y: 620,
     HUD_TOP_PAD: 24,
-    PLAY_MARGIN_X: 64,
+    PLAY_MARGIN_X: 90,
     PLAY_MIN_Y: 86,
     PLAY_MAX_Y: 548,
 
@@ -74,11 +75,11 @@
     }),
 
     PLAYER: Object.freeze({
-      radius: 26,
-      accel: 2450,
-      maxSpeed: 540,
-      friction: 7.5,
-      pointerFollowRate: 14,
+      radius: 28,
+      accel: 2900,
+      turnBoost: 1.5,
+      maxSpeed: 460,
+      friction: 9.2,
       maxShields: 3,
       invulnDuration: 1.4,
       flipCooldown: 0.09,
