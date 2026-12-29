@@ -257,12 +257,12 @@
       this.timer += dt;
 
       if (this.state === "idle") {
-        if (Math.random() < dt * 2.4) {
+        if (Math.random() < dt * 3.8) {
           particles.spawnSteam(
-            this.x + (Math.random() - 0.5) * 44,
-            this.y - 4,
-            "rgba(155, 220, 240, 0.25)",
-            1.4
+            this.x + (Math.random() - 0.5) * 40,
+            this.y - 12,
+            "rgba(220, 238, 242, 0.3)",
+            1.45
           );
         }
         return;
@@ -488,6 +488,22 @@
         }
       }
 
+      // Billowing mineral steam collar right at the crater lip
+      ctx.globalAlpha = 0.38;
+      for (let i = -2; i <= 2; i++) {
+        const puffX = this.x + i * 19 + Math.sin(time * 9 + this.seed + i) * 5;
+        const puffY = this.y - 18 - Math.abs(Math.sin(time * 7 + i * 1.4)) * 18;
+        const puffR = 24 + (2 - Math.abs(i)) * 7;
+        const pg = ctx.createRadialGradient(puffX, puffY, 2, puffX, puffY, puffR);
+        pg.addColorStop(0, "rgba(240, 248, 250, 0.85)");
+        pg.addColorStop(0.55, band.soft);
+        pg.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = pg;
+        ctx.beginPath();
+        ctx.arc(puffX, puffY, puffR, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
       ctx.restore();
     }
 
@@ -495,48 +511,124 @@
       const ctx = renderer.ctx;
       const hw = this.width * 0.5;
       const band = POLARITIES[this.polarity];
+      const active = this.state === "telegraph" || this.state === "erupting";
+      const asym = ((this.index % 3) - 1) * 4;
 
-      // Ambient base glow when telegraphing or erupting
-      if (this.state === "telegraph" || this.state === "erupting") {
-        const intensity = this.state === "erupting" ? 68 : 42 + (this.timer / Math.max(0.01, this.duration)) * 22;
-        renderer.drawGlowCircle(this.x, this.y + 4, intensity, band.glow);
+      // Ambient base glow from glowing throat during telegraph or eruption
+      if (active) {
+        const intensity =
+          this.state === "erupting" ? 82 : 48 + (this.timer / Math.max(0.01, this.duration)) * 26;
+        renderer.drawGlowCircle(this.x, this.y - 8, intensity, band.glow);
       }
 
-      // Basalt / brass vent collar
       ctx.save();
-      const bodyGrad = ctx.createLinearGradient(this.x - hw, this.y - 10, this.x + hw, this.y + 26);
-      bodyGrad.addColorStop(0, "#243b4f");
-      bodyGrad.addColorStop(0.5, "#324f68");
-      bodyGrad.addColorStop(1, "#162735");
-      ctx.fillStyle = bodyGrad;
-      ctx.strokeStyle = "rgba(175, 222, 240, 0.25)";
-      ctx.lineWidth = 1.6;
 
+      // Grounded shadow beneath cone mound sitting on the sinter shelf
+      ctx.fillStyle = "rgba(7, 18, 24, 0.48)";
       ctx.beginPath();
-      ctx.moveTo(this.x - hw, this.y + 22);
-      ctx.lineTo(this.x - hw * 0.72, this.y - 6);
-      ctx.lineTo(this.x + hw * 0.72, this.y - 6);
-      ctx.lineTo(this.x + hw, this.y + 22);
+      ctx.ellipse(this.x, this.y + 24, hw * 1.24, 13, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Sculpted volcanic geyserite / travertine mound
+      const bodyGrad = ctx.createLinearGradient(this.x - hw, this.y - 16, this.x + hw, this.y + 24);
+      bodyGrad.addColorStop(0.0, "#24343c");
+      bodyGrad.addColorStop(0.32, "#46514f");
+      bodyGrad.addColorStop(0.62, "#6c6858");
+      bodyGrad.addColorStop(0.86, "#85765c");
+      bodyGrad.addColorStop(1.0, "#2a3539");
+      ctx.fillStyle = bodyGrad;
+      ctx.beginPath();
+      ctx.moveTo(this.x - hw * 1.14, this.y + 24);
+      ctx.lineTo(this.x - hw * 0.92, this.y + 6);
+      ctx.lineTo(this.x - hw * 0.72 + asym * 0.5, this.y - 6);
+      ctx.lineTo(this.x - hw * 0.48, this.y - 14);
+      ctx.lineTo(this.x + hw * 0.48, this.y - 14);
+      ctx.lineTo(this.x + hw * 0.76 + asym * 0.4, this.y - 4);
+      ctx.lineTo(this.x + hw * 0.96, this.y + 8);
+      ctx.lineTo(this.x + hw * 1.14, this.y + 24);
       ctx.closePath();
+      ctx.fill();
+
+      // Layered sulfur-ochre & pale silica mineral crust streaks draping down the cone
+      ctx.save();
+      ctx.clip();
+      const streaks = [-32, -14, 4, 22, 36];
+      for (let i = 0; i < streaks.length; i++) {
+        const sx = this.x + streaks[i] + asym * 0.35;
+        ctx.fillStyle =
+          i % 2 === 0 ? "rgba(218, 198, 152, 0.24)" : "rgba(186, 134, 68, 0.2)";
+        ctx.beginPath();
+        ctx.moveTo(sx - 4, this.y - 16);
+        ctx.lineTo(sx + 5, this.y - 16);
+        ctx.lineTo(sx + 10 + (i - 2) * 3, this.y + 26);
+        ctx.lineTo(sx - 6 + (i - 2) * 2, this.y + 26);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Cool dark shadow along left flank matching the dawn sunlight from the right
+      const shadowGrad = ctx.createLinearGradient(this.x - hw, this.y, this.x + 12, this.y);
+      shadowGrad.addColorStop(0, "rgba(8, 18, 28, 0.56)");
+      shadowGrad.addColorStop(1, "rgba(8, 18, 28, 0)");
+      ctx.fillStyle = shadowGrad;
+      ctx.fillRect(this.x - hw * 1.2, this.y - 20, hw * 1.6, 50);
+
+      // Subtle warm dawn rim on right rock slope
+      ctx.strokeStyle = "rgba(244, 220, 180, 0.32)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(this.x + hw * 0.45, this.y - 14);
+      ctx.lineTo(this.x + hw * 0.76 + asym * 0.4, this.y - 4);
+      ctx.lineTo(this.x + hw * 0.96, this.y + 8);
+      ctx.stroke();
+      ctx.restore();
+
+      // Crater mouth rim (dark wet obsidian/basalt interior)
+      ctx.fillStyle = "#121f26";
+      ctx.strokeStyle = "rgba(218, 200, 160, 0.36)";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(this.x, this.y - 13, hw * 0.54, 7.5, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      // Aperture slit indicator
-      const slitColor =
-        this.state === "idle" || this.state === "cooldown" ? "rgba(110, 175, 200, 0.28)" : band.color;
-      ctx.fillStyle = slitColor;
-      ctx.fillRect(this.x - hw * 0.58, this.y - 10, hw * 1.16, 5);
+      // Geothermal glow inside the crater throat
+      const throatColor = active ? band.color : "rgba(116, 198, 208, 0.28)";
+      ctx.fillStyle = throatColor;
+      ctx.beginPath();
+      ctx.ellipse(this.x, this.y - 12.5, hw * 0.4, 4.4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      if (this.state === "erupting") {
+        ctx.fillStyle = band.core;
+        ctx.beginPath();
+        ctx.ellipse(this.x, this.y - 12.5, hw * 0.26, 2.8, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
-      // Telegraph fill bar embedded in the vent face
+      // Flanking small mineral boulders anchoring the vent into the basin
+      ctx.fillStyle = "#313e42";
+      ctx.beginPath();
+      ctx.ellipse(this.x - hw * 1.02, this.y + 18, 14, 7, -0.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#4b524a";
+      ctx.beginPath();
+      ctx.ellipse(this.x + hw * 1.04, this.y + 19, 13, 6.5, 0.12, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Compact brass polariscope sensor gauge inlaid on the front rock face
+      const barW = hw * 1.08;
+      const barX = this.x - barW * 0.5;
+      const barY = this.y + 4;
+      ctx.fillStyle = "rgba(10, 20, 26, 0.78)";
+      ctx.strokeStyle = active ? band.color : "rgba(200, 163, 99, 0.45)";
+      ctx.lineWidth = 1.4;
+      renderer.drawRoundRect(barX, barY, barW, 8, 4, "rgba(10, 20, 26, 0.78)", ctx.strokeStyle, 1.4);
+
       if (this.state === "telegraph") {
         const progress = Math.min(1, this.timer / Math.max(0.01, this.duration));
-        ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
-        ctx.fillRect(this.x - hw * 0.62, this.y + 4, hw * 1.24, 7);
-        ctx.fillStyle = band.color;
-        ctx.fillRect(this.x - hw * 0.62, this.y + 4, hw * 1.24 * progress, 7);
+        renderer.drawRoundRect(barX + 1, barY + 1, Math.max(4, (barW - 2) * progress), 6, 3, band.color, null);
       } else if (this.state === "erupting") {
-        ctx.fillStyle = band.core;
-        ctx.fillRect(this.x - hw * 0.62, this.y + 4, hw * 1.24, 7);
+        renderer.drawRoundRect(barX + 1, barY + 1, barW - 2, 6, 3, band.core, null);
       }
 
       ctx.restore();

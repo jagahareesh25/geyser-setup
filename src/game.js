@@ -533,9 +533,16 @@
     render() {
       const r = this.renderer;
       const ctx = r.ctx;
+      const env = r.environment;
 
       r.beginFrame();
+      // Animated sky clouds, distant fumaroles, rolling valley mist, and dawn sun rays
+      env.drawAnimatedSkyAndMist(ctx, this.time);
       r.drawAmbientCaustics(this.time);
+      env.drawAtmosphereMotes(ctx, this.time);
+
+      // Shimmering hot-spring water ripples & dynamic geyser reflections
+      env.drawPoolReflections(ctx, this.vents, this.time);
 
       // Layer 1: Geyser plumes & telegraph columns
       for (const vent of this.vents) {
@@ -555,15 +562,18 @@
         this.player.draw(r, this.resonance / 100, this.time);
       }
 
-      // Layer 5: Foreground vent nozzles (grounded on shelf)
+      // Layer 5: Sculpted natural geyserite rock vents grounded on sinter terrace
       for (const vent of this.vents) {
         vent.drawNozzle(r);
       }
 
-      // Layer 6: Sparks, shockwaves, floating combat/score text
+      // Layer 6: Foreground basalt boulders & hardy alpine sedge framing
+      env.drawForegroundFraming(ctx);
+
+      // Layer 7: Sparks, shockwaves, floating combat/score text
       this.particles.drawForeground(ctx);
 
-      // Layer 7: Bezel vignette & edge flash
+      // Layer 8: Bezel vignette & edge flash
       r.drawBezelOverlay();
 
       // Layer 8: HUD & state overlays
@@ -674,7 +684,7 @@
       ctx.save();
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillStyle = "rgba(180, 214, 232, 0.52)";
+      ctx.fillStyle = "rgba(210, 236, 245, 0.72)";
       ctx.font = "600 13px 'Segoe UI', system-ui, sans-serif";
       ctx.fillText(
         "WASD / Arrows / Pointer: Move   •   Space / Click: Flip Polarity   •   P: Pause   •   M: Mute",
@@ -762,9 +772,9 @@
       const r = this.renderer;
       const ctx = r.ctx;
 
-      // Soft scrim so title remains razor-sharp over live ambient geysers
+      // Subtle scrim lets the volcanic peaks & steaming basin shine behind the title
       ctx.save();
-      ctx.fillStyle = "rgba(6, 15, 24, 0.48)";
+      ctx.fillStyle = "rgba(6, 15, 24, 0.34)";
       ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
       // Decorative dual-polarity lens emblem above the title

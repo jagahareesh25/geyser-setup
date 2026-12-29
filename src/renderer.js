@@ -29,8 +29,8 @@
       this.flashColor = null;
       this.flashAlpha = 0;
 
-      // Pre-rendered static backdrop for smooth 60+ FPS performance
-      this.backdropCanvas = this._buildBackdrop();
+      // Geothermal landscape environment (cached vista + animated sky/mist/water)
+      this.environment = new App.GeothermalEnvironment();
 
       this._onResize = this.resize.bind(this);
       global.addEventListener("resize", this._onResize);
@@ -104,127 +104,6 @@
       }
     }
 
-    /**
-     * Generates the static cavern sky, optical calibration grid, polariscope dial
-     * markings, and layered basalt ridges onto an offscreen canvas.
-     */
-    _buildBackdrop() {
-      const off = document.createElement("canvas");
-      off.width = WIDTH;
-      off.height = HEIGHT;
-      const c = off.getContext("2d");
-
-      // Deep hydrothermal basin gradient
-      const bg = c.createLinearGradient(0, 0, 0, HEIGHT);
-      bg.addColorStop(0, COLORS.bgTop);
-      bg.addColorStop(0.58, COLORS.bgMid);
-      bg.addColorStop(1, COLORS.bgBottom);
-      c.fillStyle = bg;
-      c.fillRect(0, 0, WIDTH, HEIGHT);
-
-      // Subtle overhead skylight bloom
-      const skyGlow = c.createRadialGradient(WIDTH * 0.5, 40, 20, WIDTH * 0.5, 160, 620);
-      skyGlow.addColorStop(0, "rgba(110, 210, 240, 0.16)");
-      skyGlow.addColorStop(0.5, "rgba(40, 120, 160, 0.06)");
-      skyGlow.addColorStop(1, "rgba(0, 0, 0, 0)");
-      c.fillStyle = skyGlow;
-      c.fillRect(0, 0, WIDTH, HEIGHT);
-
-      // Optical calibration grid
-      c.save();
-      c.strokeStyle = COLORS.gridLine;
-      c.lineWidth = 1;
-      for (let x = 80; x < WIDTH; x += 80) {
-        c.beginPath();
-        c.moveTo(x + 0.5, 0);
-        c.lineTo(x + 0.5, GROUND_Y);
-        c.stroke();
-      }
-      for (let y = 80; y < GROUND_Y; y += 80) {
-        c.beginPath();
-        c.moveTo(0, y + 0.5);
-        c.lineTo(WIDTH, y + 0.5);
-        c.stroke();
-      }
-      c.restore();
-
-      // Subtle giant polariscope calibration ring centered in the viewport
-      const cx = WIDTH * 0.5;
-      const cy = HEIGHT * 0.44;
-      c.save();
-      c.strokeStyle = "rgba(155, 222, 245, 0.07)";
-      c.lineWidth = 1.5;
-      c.beginPath();
-      c.arc(cx, cy, 245, 0, Math.PI * 2);
-      c.stroke();
-      c.beginPath();
-      c.arc(cx, cy, 310, 0, Math.PI * 2);
-      c.stroke();
-
-      c.strokeStyle = "rgba(200, 163, 99, 0.14)";
-      for (let deg = 0; deg < 360; deg += 10) {
-        const rad = (deg * Math.PI) / 180;
-        const inner = deg % 30 === 0 ? 298 : 304;
-        const outer = 310;
-        c.beginPath();
-        c.moveTo(cx + Math.cos(rad) * inner, cy + Math.sin(rad) * inner);
-        c.lineTo(cx + Math.cos(rad) * outer, cy + Math.sin(rad) * outer);
-        c.stroke();
-      }
-      c.restore();
-
-      // Distant basalt ridge silhouettes for depth
-      this._drawRidge(c, [
-        [0, 560], [110, 520], [230, 545], [370, 495], [510, 540],
-        [660, 488], [820, 535], [960, 498], [1120, 525], [1280, 492],
-      ], "rgba(12, 27, 40, 0.85)");
-
-      this._drawRidge(c, [
-        [0, 595], [150, 560], [290, 588], [460, 550], [640, 580],
-        [800, 548], [990, 578], [1160, 552], [1280, 576],
-      ], "rgba(9, 20, 31, 0.92)");
-
-      // Foreground geothermal shelf (where vents sit)
-      const shelfGrad = c.createLinearGradient(0, GROUND_Y - 12, 0, HEIGHT);
-      shelfGrad.addColorStop(0, COLORS.basaltTop);
-      shelfGrad.addColorStop(0.28, COLORS.basaltMid);
-      shelfGrad.addColorStop(1, COLORS.basaltDark);
-      c.fillStyle = shelfGrad;
-      c.beginPath();
-      c.moveTo(0, GROUND_Y + 4);
-      c.lineTo(90, GROUND_Y - 2);
-      c.lineTo(WIDTH - 90, GROUND_Y - 2);
-      c.lineTo(WIDTH, GROUND_Y + 4);
-      c.lineTo(WIDTH, HEIGHT);
-      c.lineTo(0, HEIGHT);
-      c.closePath();
-      c.fill();
-
-      // Subtle rim highlight along shelf lip
-      c.strokeStyle = "rgba(125, 205, 232, 0.22)";
-      c.lineWidth = 2;
-      c.beginPath();
-      c.moveTo(0, GROUND_Y + 4);
-      c.lineTo(90, GROUND_Y - 2);
-      c.lineTo(WIDTH - 90, GROUND_Y - 2);
-      c.lineTo(WIDTH, GROUND_Y + 4);
-      c.stroke();
-
-      return off;
-    }
-
-    _drawRidge(c, points, fill) {
-      c.fillStyle = fill;
-      c.beginPath();
-      c.moveTo(points[0][0], HEIGHT);
-      for (let i = 0; i < points.length; i++) {
-        c.lineTo(points[i][0], points[i][1]);
-      }
-      c.lineTo(WIDTH, HEIGHT);
-      c.closePath();
-      c.fill();
-    }
-
     beginFrame() {
       const ctx = this.ctx;
       ctx.save();
@@ -234,8 +113,8 @@
       ctx.fillRect(-40, -40, WIDTH + 80, HEIGHT + 80);
       ctx.translate(this.shakeX, this.shakeY);
 
-      // Blit cached static background
-      ctx.drawImage(this.backdropCanvas, 0, 0);
+      // Blit cached geothermal mountain & sinter basin backdrop
+      this.environment.drawBackdrop(ctx);
     }
 
     drawAmbientCaustics(time) {
@@ -243,20 +122,20 @@
       ctx.save();
       ctx.globalCompositeOperation = "screen";
       for (let i = 0; i < 4; i++) {
-        const sway = Math.sin(time * 0.42 + i * 1.7) * 55;
-        const x = 180 + i * 310 + sway;
-        const w = 120 + (i % 2) * 55;
-        const grad = ctx.createLinearGradient(x, 0, x + 70, GROUND_Y);
-        grad.addColorStop(0, "rgba(75, 195, 230, 0.065)");
-        grad.addColorStop(0.55, "rgba(56, 232, 255, 0.028)");
+        const sway = Math.sin(time * 0.36 + i * 1.7) * 50;
+        const x = 190 + i * 310 + sway;
+        const w = 110 + (i % 2) * 52;
+        const grad = ctx.createLinearGradient(x, 0, x + 90, GROUND_Y);
+        grad.addColorStop(0, "rgba(255, 226, 182, 0.055)");
+        grad.addColorStop(0.55, "rgba(130, 210, 225, 0.028)");
         grad.addColorStop(1, "rgba(0, 0, 0, 0)");
 
         ctx.fillStyle = grad;
         ctx.beginPath();
         ctx.moveTo(x - w * 0.3, 0);
-        ctx.lineTo(x + w * 0.5, 0);
-        ctx.lineTo(x + w * 0.95, GROUND_Y);
-        ctx.lineTo(x - w * 0.55, GROUND_Y);
+        ctx.lineTo(x + w * 0.45, 0);
+        ctx.lineTo(x + w * 1.05, GROUND_Y);
+        ctx.lineTo(x - w * 0.45, GROUND_Y);
         ctx.closePath();
         ctx.fill();
       }
