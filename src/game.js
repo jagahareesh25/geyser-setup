@@ -579,8 +579,8 @@
         vent.drawNozzle(r);
       }
 
-      // Layer 3b: Platform lanes, transparent optical-glass bridges, and room portals
-      this.map.draw(r, this.time);
+      // Layer 3b: Platform lanes, transparent optical-glass bridges (with stress lines), and room portals
+      this.map.draw(r, this.time, this.polariscope.getStressVisibility());
 
       // Layer 3c: Vent Steam Polariscope Machine with two rotatable cross filters
       this.polariscope.draw(r, this.time);

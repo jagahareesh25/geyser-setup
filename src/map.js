@@ -20,13 +20,13 @@
       platforms: [
         // Lower lane: main sinter terrace
         { x: 60, y: GROUND_WALK_Y, w: 1160, h: 20, type: "rock", lane: "lower" },
-        // Mid lane: left & right rock ledges connected by a transparent glass bridge
+        // Mid lane: left & right rock ledges connected by transparent glass bridges
         { x: 110, y: 470, w: 230, h: 16, type: "rock", lane: "mid" },
-        { x: 340, y: 470, w: 260, h: 12, type: "glass_bridge", lane: "mid" },
-        { x: 680, y: 470, w: 260, h: 12, type: "glass_bridge", lane: "mid" },
+        { x: 340, y: 470, w: 260, h: 12, type: "glass_bridge", lane: "mid", safe: true },
+        { x: 680, y: 470, w: 260, h: 12, type: "glass_bridge", lane: "mid", safe: false },
         { x: 940, y: 470, w: 230, h: 16, type: "rock", lane: "mid" },
         // Upper lane: central transparent observation bridge
-        { x: 430, y: 335, w: 420, h: 12, type: "glass_bridge", lane: "upper" },
+        { x: 430, y: 335, w: 420, h: 12, type: "glass_bridge", lane: "upper", safe: true },
       ],
       portals: [
         { x: 64, y: GROUND_WALK_Y - 76, w: 46, h: 76, targetRoom: "obsidian", spawnX: 1150, label: "← OBSIDIAN GLASSWAY" },
@@ -43,13 +43,13 @@
       platforms: [
         // Lower lane: split basalt ledges with a transparent bridge over the center chasm
         { x: 60, y: GROUND_WALK_Y, w: 360, h: 20, type: "rock", lane: "lower" },
-        { x: 420, y: GROUND_WALK_Y, w: 440, h: 12, type: "glass_bridge", lane: "lower" },
+        { x: 420, y: GROUND_WALK_Y, w: 440, h: 12, type: "glass_bridge", lane: "lower", safe: true },
         { x: 860, y: GROUND_WALK_Y, w: 360, h: 20, type: "rock", lane: "lower" },
         // Mid lane: staggered transparent bridges
-        { x: 180, y: 475, w: 310, h: 12, type: "glass_bridge", lane: "mid" },
-        { x: 790, y: 475, w: 310, h: 12, type: "glass_bridge", lane: "mid" },
+        { x: 180, y: 475, w: 310, h: 12, type: "glass_bridge", lane: "mid", safe: false },
+        { x: 790, y: 475, w: 310, h: 12, type: "glass_bridge", lane: "mid", safe: true },
         // Upper lane: high basalt outcrop & glass span
-        { x: 470, y: 340, w: 340, h: 12, type: "glass_bridge", lane: "upper" },
+        { x: 470, y: 340, w: 340, h: 12, type: "glass_bridge", lane: "upper", safe: true },
       ],
       portals: [
         { x: WIDTH - 110, y: GROUND_WALK_Y - 76, w: 46, h: 76, targetRoom: "basin", spawnX: 130, label: "SINTER BASIN →" },
@@ -66,12 +66,12 @@
         // Lower lane
         { x: 60, y: GROUND_WALK_Y, w: 1160, h: 20, type: "rock", lane: "lower" },
         // Mid lane: full-width dual transparent bridges flanking a central rock pier
-        { x: 140, y: 475, w: 330, h: 12, type: "glass_bridge", lane: "mid" },
+        { x: 140, y: 475, w: 330, h: 12, type: "glass_bridge", lane: "mid", safe: true },
         { x: 470, y: 475, w: 340, h: 16, type: "rock", lane: "mid" },
-        { x: 810, y: 475, w: 330, h: 12, type: "glass_bridge", lane: "mid" },
+        { x: 810, y: 475, w: 330, h: 12, type: "glass_bridge", lane: "mid", safe: false },
         // Upper lane: twin high crystal walkways
-        { x: 220, y: 338, w: 280, h: 12, type: "glass_bridge", lane: "upper" },
-        { x: 780, y: 338, w: 280, h: 12, type: "glass_bridge", lane: "upper" },
+        { x: 220, y: 338, w: 280, h: 12, type: "glass_bridge", lane: "upper", safe: true },
+        { x: 780, y: 338, w: 280, h: 12, type: "glass_bridge", lane: "upper", safe: false },
       ],
       portals: [
         { x: 64, y: GROUND_WALK_Y - 76, w: 46, h: 76, targetRoom: "basin", spawnX: 1150, label: "← SINTER BASIN" },
@@ -117,6 +117,7 @@
       if (player.vy < 0) return; // rising
 
       for (const p of room.platforms) {
+        if (p.type === "glass_bridge" && p.safe === false) continue;
         const isLowest = p.lane === "lower";
         if (dropHeld && !isLowest) continue;
 
@@ -161,14 +162,14 @@
       return { x, y };
     }
 
-    draw(renderer, time) {
+    draw(renderer, time, stressVis = 1) {
       const ctx = renderer.ctx;
       const room = this.getRoom();
 
       // Draw platforms & transparent bridges
       for (const p of room.platforms) {
         if (p.type === "glass_bridge") {
-          this._drawTransparentBridge(ctx, p, time);
+          this._drawTransparentBridge(ctx, p, time, stressVis);
         } else {
           this._drawRockPlatform(ctx, p);
         }
@@ -201,43 +202,82 @@
       ctx.restore();
     }
 
-    _drawTransparentBridge(ctx, p, time) {
+    _drawTransparentBridge(ctx, p, time, stressVis = 0) {
       ctx.save();
-      // Translucent optical-glass deck so mountains, steam & plumes show through
+      // Reveal curve: bridges stay faint & indistinguishable until near-90° alignment
+      const reveal = Math.max(0, Math.min(1, (stressVis - 0.55) / 0.35));
+
+      // Initially very faint, ghostly optical glass so bridges are hard to spot
+      const baseAlpha = 0.05 + reveal * 0.28;
       const glassGrad = ctx.createLinearGradient(p.x, p.y, p.x, p.y + p.h);
-      glassGrad.addColorStop(0, "rgba(170, 238, 255, 0.34)");
-      glassGrad.addColorStop(0.5, "rgba(96, 198, 230, 0.16)");
-      glassGrad.addColorStop(1, "rgba(56, 152, 190, 0.28)");
+      glassGrad.addColorStop(0, `rgba(170, 238, 255, ${baseAlpha})`);
+      glassGrad.addColorStop(0.5, `rgba(96, 198, 230, ${baseAlpha * 0.5})`);
+      glassGrad.addColorStop(1, `rgba(56, 152, 190, ${baseAlpha * 0.85})`);
       ctx.fillStyle = glassGrad;
       ctx.fillRect(p.x, p.y, p.w, p.h);
 
-      // Subtle animated light refraction shimmer across the glass
-      const shimmerX = p.x + ((time * 90) % (p.w + 80)) - 40;
-      const shimGrad = ctx.createLinearGradient(shimmerX - 30, p.y, shimmerX + 30, p.y);
-      shimGrad.addColorStop(0, "rgba(255, 255, 255, 0)");
-      shimGrad.addColorStop(0.5, "rgba(230, 252, 255, 0.35)");
-      shimGrad.addColorStop(1, "rgba(255, 255, 255, 0)");
-      ctx.fillStyle = shimGrad;
-      ctx.fillRect(p.x, p.y, p.w, p.h);
+      // Subtle shimmer only strengthens as alignment is approached
+      if (reveal > 0.05) {
+        const shimmerX = p.x + ((time * 90) % (p.w + 80)) - 40;
+        const shimGrad = ctx.createLinearGradient(shimmerX - 30, p.y, shimmerX + 30, p.y);
+        shimGrad.addColorStop(0, "rgba(255, 255, 255, 0)");
+        shimGrad.addColorStop(0.5, `rgba(230, 252, 255, ${0.32 * reveal})`);
+        shimGrad.addColorStop(1, "rgba(255, 255, 255, 0)");
+        ctx.fillStyle = shimGrad;
+        ctx.fillRect(p.x, p.y, p.w, p.h);
+      }
 
-      // Crisp top & bottom optical edge rails
-      ctx.strokeStyle = "rgba(180, 242, 255, 0.72)";
-      ctx.lineWidth = 1.6;
+      // Glowing photoelastic stress lines only appear when correct polariscopic alignment is achieved
+      if (reveal > 0.04) {
+        const isSafe = p.safe !== false;
+        ctx.save();
+        ctx.globalCompositeOperation = "screen";
+        ctx.globalAlpha = reveal * (isSafe ? 0.92 : 0.85);
+        ctx.shadowBlur = 12 * reveal;
+        ctx.shadowColor = isSafe ? POLARITIES[0].color : COLORS.danger;
+        ctx.strokeStyle = isSafe ? COLORS.prismEdge : COLORS.danger;
+        ctx.lineWidth = 2.2;
+
+        if (isSafe) {
+          // Smooth, continuous load-bearing stress arcs (correct bridge path)
+          const cy = p.y + p.h * 0.5;
+          ctx.beginPath();
+          ctx.moveTo(p.x + 8, cy);
+          for (let x = p.x + 16; x <= p.x + p.w - 8; x += 18) {
+            const wave = Math.sin((x - p.x) * 0.06 + time * 4) * 3.2;
+            ctx.lineTo(x, cy + wave);
+          }
+          ctx.stroke();
+        } else {
+          // Jagged, flickering fracture stress lines (unstable bridge)
+          const cy = p.y + p.h * 0.5;
+          ctx.beginPath();
+          ctx.moveTo(p.x + 8, cy);
+          for (let x = p.x + 18, step = 0; x <= p.x + p.w - 8; x += 16, step++) {
+            const jag = (step % 2 === 0 ? -4 : 4) + Math.sin(time * 18 + step) * 1.5;
+            ctx.lineTo(x, cy + jag);
+          }
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // Faint ghostly edge when unaligned; crisp luminous rails & brass brackets when aligned
+      ctx.strokeStyle = `rgba(180, 242, 255, ${0.14 + reveal * 0.62})`;
+      ctx.lineWidth = 1.2 + reveal * 0.5;
+      if (reveal < 0.25) ctx.setLineDash([6, 10]);
       ctx.beginPath();
       ctx.moveTo(p.x, p.y + 0.5);
       ctx.lineTo(p.x + p.w, p.y + 0.5);
       ctx.stroke();
+      ctx.setLineDash([]);
 
-      ctx.strokeStyle = "rgba(110, 200, 230, 0.45)";
-      ctx.beginPath();
-      ctx.moveTo(p.x, p.y + p.h - 0.5);
-      ctx.lineTo(p.x + p.w, p.y + p.h - 0.5);
-      ctx.stroke();
-
-      // Brass anchor brackets at both ends of the transparent bridge
-      ctx.fillStyle = COLORS.brass;
-      ctx.fillRect(p.x - 2, p.y - 2, 8, p.h + 4);
-      ctx.fillRect(p.x + p.w - 6, p.y - 2, 8, p.h + 4);
+      if (reveal > 0.2) {
+        ctx.globalAlpha = reveal;
+        ctx.fillStyle = COLORS.brass;
+        ctx.fillRect(p.x - 2, p.y - 2, 8, p.h + 4);
+        ctx.fillRect(p.x + p.w - 6, p.y - 2, 8, p.h + 4);
+      }
       ctx.restore();
     }
 

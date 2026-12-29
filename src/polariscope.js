@@ -18,7 +18,7 @@
       this.x = WIDTH * 0.5;
       this.y = GROUND_WALK_Y - 12;
       this.filter1Deg = 0;   // Polarizer angle (0°..360°)
-      this.filter2Deg = 90;  // Analyzer angle (starts crossed at 90°)
+      this.filter2Deg = 0;   // Starts parallel (unaligned) so bridge paths are hidden initially
       this.vel1 = 0;         // Smooth angular velocity (deg/s)
       this.vel2 = 0;
       this.angularAccel = 620;
@@ -29,7 +29,7 @@
 
     reset() {
       this.filter1Deg = 0;
-      this.filter2Deg = 90;
+      this.filter2Deg = 0;
       this.vel1 = 0;
       this.vel2 = 0;
       this.steamIntensity = 0;
