@@ -126,6 +126,9 @@
       if (code === "KeyM") {
         this.pendingActions.add("mute");
       }
+      if (code === "KeyI") {
+        this.pendingActions.add("help");
+      }
     }
 
     _onKeyUp(event) {

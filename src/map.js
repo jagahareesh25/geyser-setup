@@ -5,16 +5,17 @@
   const { WIDTH, GROUND_WALK_Y, COLORS, POLARITIES } = App.CONFIG;
 
   /**
-   * Multi-room platform map featuring:
+   * Two-level platform map featuring:
    * - Separate horizontal lanes (Lower Terrace, Mid Catwalk, Upper Ridge)
    * - Transparent optical-glass bridges spanning gaps & geyser plumes
-   * - Interconnected rooms with glowing archway portals
+   * - A guided first level and a gated geothermal basin finale
    */
   const ROOMS = {
     starter: {
       id: "starter",
-      name: "TRAINING TERRACE",
-      subtitle: "Guided Starter Level • Calm Geysers",
+      levelNumber: 1,
+      name: "POLARISCOPE APPROACH",
+      subtitle: "Level 1 • Guided calibration and bridge crossing",
       frictionState: "high",
       accent: POLARITIES[0].color,
       ventXs: [220, 1060],
@@ -25,16 +26,15 @@
         { x: 240, y: 475, w: 300, h: 12, type: "glass_bridge", lane: "mid", safe: true },
         { x: 740, y: 475, w: 300, h: 12, type: "glass_bridge", lane: "mid", safe: false },
       ],
-      portals: [
-        { x: WIDTH - 110, y: GROUND_WALK_Y - 76, w: 46, h: 76, targetRoom: "basin", spawnX: 140, label: "SINTER BASIN →" },
-      ],
+      portals: [],
       destination: { x: 472, y: 475 - 64, w: 54, h: 64, label: "DESTINATION" },
     },
 
     basin: {
       id: "basin",
-      name: "SUNLIT SINTER BASIN",
-      subtitle: "Slick Glass • Short Pressure Windows",
+      levelNumber: 2,
+      name: "SINTER BASIN",
+      subtitle: "Level 2 • Slick glass and short pressure windows",
       frictionState: "high",
       surgeFrictionState: "zero",
       pressureCycle: { calm: 5.8, warning: 1.8, surge: 6.4 },
@@ -67,56 +67,15 @@
         { x: 515, y: 425, w: 145, h: 12, type: "glass_bridge", lane: "switchback", safe: true, frictionState: "zero" },
         { x: 660, y: 385, w: 120, h: 14, type: "rock", lane: "switchback" },
       ],
-      portals: [
-        { x: 64, y: GROUND_WALK_Y - 76, w: 46, h: 76, targetRoom: "obsidian", spawnX: 1150, label: "← OBSIDIAN GLASSWAY" },
-        { x: WIDTH - 110, y: GROUND_WALK_Y - 76, w: 46, h: 76, targetRoom: "sanctuary", spawnX: 130, label: "PRISMATIC SANCTUARY →" },
-      ],
-    },
-
-    obsidian: {
-      id: "obsidian",
-      name: "OBSIDIAN GLASSWAY",
-      subtitle: "Western Chasm Bridges • Zero Friction",
-      frictionState: "zero",
-      accent: POLARITIES[1].color,
-      ventXs: [280, 640, 1000],
-      platforms: [
-        // Lower lane: split basalt ledges with a transparent bridge over the center chasm
-        { x: 60, y: GROUND_WALK_Y, w: 360, h: 20, type: "rock", lane: "lower" },
-        { x: 420, y: GROUND_WALK_Y, w: 440, h: 12, type: "glass_bridge", lane: "lower", safe: true },
-        { x: 860, y: GROUND_WALK_Y, w: 360, h: 20, type: "rock", lane: "lower" },
-        // Mid lane: staggered transparent bridges
-        { x: 180, y: 475, w: 310, h: 12, type: "glass_bridge", lane: "mid", safe: false },
-        { x: 790, y: 475, w: 310, h: 12, type: "glass_bridge", lane: "mid", safe: true },
-        // Upper lane: high basalt outcrop & glass span
-        { x: 470, y: 340, w: 340, h: 12, type: "glass_bridge", lane: "upper", safe: true },
-      ],
-      portals: [
-        { x: WIDTH - 110, y: GROUND_WALK_Y - 76, w: 46, h: 76, targetRoom: "basin", spawnX: 130, label: "SINTER BASIN →" },
-      ],
-    },
-
-    sanctuary: {
-      id: "sanctuary",
-      name: "PRISMATIC SANCTUARY",
-      subtitle: "Eastern Multi-Tier Observatory • High Friction",
-      frictionState: "high",
-      accent: COLORS.prismEdge,
-      ventXs: [240, 510, 770, 1040],
-      platforms: [
-        // Lower lane
-        { x: 60, y: GROUND_WALK_Y, w: 1160, h: 20, type: "rock", lane: "lower" },
-        // Mid lane: full-width dual transparent bridges flanking a central rock pier
-        { x: 140, y: 475, w: 330, h: 12, type: "glass_bridge", lane: "mid", safe: true },
-        { x: 470, y: 475, w: 340, h: 16, type: "rock", lane: "mid" },
-        { x: 810, y: 475, w: 330, h: 12, type: "glass_bridge", lane: "mid", safe: false },
-        // Upper lane: twin high crystal walkways
-        { x: 220, y: 338, w: 280, h: 12, type: "glass_bridge", lane: "upper", safe: true },
-        { x: 780, y: 338, w: 280, h: 12, type: "glass_bridge", lane: "upper", safe: false },
-      ],
-      portals: [
-        { x: 64, y: GROUND_WALK_Y - 76, w: 46, h: 76, targetRoom: "basin", spawnX: 1150, label: "← SINTER BASIN" },
-      ],
+      portals: [],
+      destination: {
+        x: 1100,
+        y: GROUND_WALK_Y - 86,
+        w: 72,
+        h: 86,
+        label: "CALDERA EXIT",
+        requiresStressTargets: true,
+      },
     },
   };
 
@@ -125,6 +84,7 @@
       this.currentRoomId = "starter";
       this.roomBannerTimer = 2.4;
       this.pressurePhase = "CALM";
+      this.completedStressTargets = new Set();
     }
 
     getRoom() {
@@ -174,13 +134,41 @@
 
     setRoom(roomId) {
       if (ROOMS[roomId]) {
+        if (this.currentRoomId !== roomId) {
+          this.completedStressTargets.clear();
+        }
         this.currentRoomId = roomId;
         this.roomBannerTimer = 2.4;
       }
     }
 
+    getStressTargetAt(player) {
+      if (!player.grounded) return null;
+      const platform = this.getRoom().platforms.find((p) => {
+        const targetSurface = p.stressTarget && Math.abs(player.feetY - p.y) <= 4;
+        const overlaps = player.x + 14 >= p.x && player.x - 14 <= p.x + p.w;
+        return targetSurface && overlaps;
+      });
+      return platform ? platform.stressTarget : null;
+    }
+
+    completeStressTarget(targetId) {
+      const targetExists = (this.getRoom().stressTargets || []).some((target) => target.id === targetId);
+      if (targetExists) this.completedStressTargets.add(targetId);
+    }
+
+    isStressTargetComplete(targetId) {
+      return this.completedStressTargets.has(targetId);
+    }
+
+    hasCompletedAllStressTargets() {
+      const targets = this.getRoom().stressTargets || [];
+      return targets.length > 0 && targets.every((target) => this.completedStressTargets.has(target.id));
+    }
+
     reset() {
       this.setRoom("starter");
+      this.completedStressTargets.clear();
     }
 
     update(dt) {
@@ -201,7 +189,11 @@
 
       for (const p of room.platforms) {
         if (p.type === "glass_bridge" && p.safe === false) continue;
-        if (p.stressTarget && (stressTargetAlignments[p.stressTarget] || 0) < 0.8) continue;
+        if (
+          p.stressTarget &&
+          !this.completedStressTargets.has(p.stressTarget) &&
+          (stressTargetAlignments[p.stressTarget] || 0) < 0.8
+        ) continue;
         const isLowest = p.lane === "lower";
         if (dropHeld && !isLowest) continue;
 
@@ -237,6 +229,7 @@
     checkDestination(player) {
       const d = this.getRoom().destination;
       if (!d) return false;
+      if (d.requiresStressTargets && !this.hasCompletedAllStressTargets()) return false;
       return (
         player.x >= d.x &&
         player.x <= d.x + d.w &&
@@ -250,14 +243,19 @@
      */
     getRandomLanePoint() {
       const room = this.getRoom();
-      const p = room.platforms[Math.floor(Math.random() * room.platforms.length)];
+      const platforms = room.platforms.filter(
+        (platform) =>
+          platform.safe !== false &&
+          (!platform.stressTarget || this.completedStressTargets.has(platform.stressTarget))
+      );
+      const p = platforms[Math.floor(Math.random() * platforms.length)];
       const pad = Math.min(48, p.w * 0.2);
       const x = p.x + pad + Math.random() * Math.max(20, p.w - pad * 2);
       const y = p.y - 36 - Math.random() * 18;
       return { x, y };
     }
 
-    draw(renderer, time, stressVis = 1, stressTargetAlignments = {}) {
+    draw(renderer, time, stressVis = 1, stressTargetAlignments = {}, showDestination = true) {
       const ctx = renderer.ctx;
       const room = this.getRoom();
 
@@ -265,7 +263,9 @@
       for (const p of room.platforms) {
         if (p.type === "glass_bridge") {
           const targetVis = p.stressTarget
-            ? stressTargetAlignments[p.stressTarget]
+            ? this.completedStressTargets.has(p.stressTarget)
+              ? 1
+              : stressTargetAlignments[p.stressTarget]
             : undefined;
           this._drawTransparentBridge(ctx, p, time, stressVis, targetVis);
         } else {
@@ -276,7 +276,10 @@
       for (const target of room.stressTargets || []) {
         const platform = room.platforms.find((p) => p.stressTarget === target.id);
         if (platform) {
-          this._drawStressTarget(ctx, platform, target, stressTargetAlignments[target.id] || 0);
+          const alignment = this.completedStressTargets.has(target.id)
+            ? 1
+            : stressTargetAlignments[target.id] || 0;
+          this._drawStressTarget(ctx, platform, target, alignment, this.completedStressTargets.has(target.id));
         }
       }
 
@@ -285,20 +288,22 @@
         this._drawPortal(ctx, portal, room.accent, time);
       }
 
-      // Draw Level 1 destination beacon if present
-      if (room.destination) {
-        this._drawDestination(ctx, room.destination, time);
+      // Draw the room exit beacon if present
+      if (room.destination && showDestination) {
+        const exitReady =
+          !room.destination.requiresStressTargets || this.hasCompletedAllStressTargets();
+        this._drawDestination(ctx, room.destination, time, exitReady);
       }
     }
 
-    _drawDestination(ctx, d, time) {
+    _drawDestination(ctx, d, time, ready = true) {
       ctx.save();
       const cx = d.x + d.w * 0.5;
       const cy = d.y + d.h * 0.5;
       const pulse = 0.7 + 0.3 * Math.sin(time * 4.5);
 
       const glow = ctx.createRadialGradient(cx, cy, 4, cx, cy, 46);
-      glow.addColorStop(0, `rgba(255, 224, 120, ${0.55 * pulse})`);
+      glow.addColorStop(0, `rgba(255, 224, 120, ${(ready ? 0.55 : 0.2) * pulse})`);
       glow.addColorStop(1, "rgba(0, 0, 0, 0)");
       ctx.fillStyle = glow;
       ctx.beginPath();
@@ -306,14 +311,14 @@
       ctx.fill();
 
       // Golden observatory beacon pillar
-      ctx.strokeStyle = COLORS.prismEdge;
+      ctx.strokeStyle = ready ? COLORS.prismEdge : COLORS.textMuted;
       ctx.lineWidth = 2.6;
       ctx.strokeRect(d.x + 12, d.y + 12, d.w - 24, d.h - 12);
 
-      ctx.fillStyle = COLORS.prismCore;
+      ctx.fillStyle = ready ? COLORS.prismCore : COLORS.textMuted;
       ctx.font = "800 12px 'Segoe UI', system-ui, sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText(d.label, cx, d.y - 6);
+      ctx.fillText(ready ? d.label : "ALIGN BOTH SHEARS", cx, d.y - 6);
       ctx.restore();
     }
 
@@ -426,7 +431,7 @@
       ctx.restore();
     }
 
-    _drawStressTarget(ctx, platform, target, alignment) {
+    _drawStressTarget(ctx, platform, target, alignment, completed = false) {
       ctx.save();
       const width = Math.min(platform.w, 184);
       const x = platform.x + (platform.w - width) * 0.5;
@@ -440,7 +445,7 @@
       ctx.textBaseline = "middle";
       ctx.font = "700 9px 'Segoe UI', system-ui, sans-serif";
       ctx.fillStyle = alignment >= 0.8 ? COLORS.prismCore : COLORS.textPrimary;
-      const state = alignment >= 0.8 ? "OPEN" : `ALIGN ${Math.round(alignment * 100)}%`;
+      const state = completed ? "CLEARED" : alignment >= 0.8 ? "OPEN" : `ALIGN ${Math.round(alignment * 100)}%`;
       ctx.fillText(`${target.label} • ${state}`, x + width * 0.5, y + 11);
       ctx.restore();
     }

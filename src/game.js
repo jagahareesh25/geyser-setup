@@ -53,6 +53,7 @@
       // Score & progression metrics
       this.score = 0;
       this.bestScore = this._loadBestScore();
+      this.completedLevel = 0;
       this.combo = 1;
       this.maxCombo = 1;
       this.comboTimer = 0;
@@ -69,11 +70,13 @@
       this.ambientTimer = 0.9;
       this.pressurePhase = "CALM"; // "CALM" | "WARNING" | "SURGE"
       this.pressureTimer = 8.0;
-      this.starterStep = 0; // 0: align filters, 1: jump on safe bridge, 2: enter basin
+      this.starterStep = 0; // 0: align filters, 1: jump on safe bridge, 2: reach the exit
 
       // Interactive UI button hitboxes (virtual world coords)
       this.uiButtons = {
         play: { x: WIDTH * 0.5 - 120, y: 396, w: 240, h: 56 },
+        instructions: { x: WIDTH * 0.5 - 120, y: 462, w: 240, h: 48 },
+        back: { x: WIDTH * 0.5 - 120, y: 536, w: 240, h: 52 },
         resume: { x: WIDTH * 0.5 - 120, y: 332, w: 240, h: 54 },
         restartPause: { x: WIDTH * 0.5 - 120, y: 400, w: 240, h: 54 },
         retry: { x: WIDTH * 0.5 - 124, y: 500, w: 248, h: 58 },
@@ -106,6 +109,24 @@
       this.player.vx = 0;
       this.renderer.addFlash(this.map.getRoom().accent, 0.22);
       this._spawnPrism();
+    }
+
+    _completeLevel(level) {
+      this.completedLevel = level;
+      this.score += level === 1 ? 500 : 1000;
+      this._saveBestScore();
+      this.audio.playHarmonicBurst();
+      this.state = STATES.VICTORY;
+      this.input.clearTransient();
+    }
+
+    _advanceFromLevelComplete() {
+      if (this.completedLevel === 1) {
+        this.state = STATES.PLAYING;
+        this._enterRoom("basin", 140);
+      } else {
+        this.startNewRun();
+      }
     }
 
     _loadBestScore() {
@@ -147,6 +168,7 @@
 
       this.state = STATES.PLAYING;
       this.elapsedRun = 0;
+      this.completedLevel = 0;
       this.hitstopTimer = 0;
       this.score = 0;
       this.combo = 1;
@@ -216,6 +238,17 @@
           this.startNewRun();
           return;
         }
+        if (
+          this.state === STATES.MENU &&
+          this._pointInRect(click.x, click.y, this.uiButtons.instructions)
+        ) {
+          this.state = STATES.INSTRUCTIONS;
+          return;
+        }
+        if (this.state === STATES.INSTRUCTIONS && this._pointInRect(click.x, click.y, this.uiButtons.back)) {
+          this.state = STATES.MENU;
+          return;
+        }
         if (this.state === STATES.PLAYING && this._pointInRect(click.x, click.y, this.uiButtons.pause)) {
           this.state = STATES.PAUSED;
           this.input.clearTransient();
@@ -243,8 +276,7 @@
           this.state === STATES.VICTORY &&
           this._pointInRect(click.x, click.y, this.uiButtons.nextLevel)
         ) {
-          this.state = STATES.PLAYING;
-          this._enterRoom("basin", 140);
+          this._advanceFromLevelComplete();
           return;
         }
         // Any other click during active play flips polarization
@@ -254,11 +286,26 @@
       }
 
       if (this.state === STATES.MENU) {
+        if (this.input.consumeAction("help")) {
+          this.state = STATES.INSTRUCTIONS;
+          return;
+        }
         if (this.input.consumeAction("confirm")) {
           this.startNewRun();
           return;
         }
         this._updateAmbientScene(dt);
+        return;
+      }
+
+      if (this.state === STATES.INSTRUCTIONS) {
+        if (
+          this.input.consumeAction("pause") ||
+          this.input.consumeAction("confirm") ||
+          this.input.consumeAction("help")
+        ) {
+          this.state = STATES.MENU;
+        }
         return;
       }
 
@@ -286,8 +333,7 @@
       if (this.state === STATES.VICTORY) {
         this.particles.update(dt);
         if (this.input.consumeAction("confirm")) {
-          this.state = STATES.PLAYING;
-          this._enterRoom("basin", 140);
+          this._advanceFromLevelComplete();
         }
         return;
       }
@@ -310,6 +356,7 @@
       }
       // Consume unused confirm presses
       this.input.consumeAction("confirm");
+      this.input.consumeAction("help");
 
       // Brief impact hitstop for tactile game feel
       if (this.hitstopTimer > 0) {
@@ -325,18 +372,17 @@
         this.polariscope.filter2Deg
       );
       this.player.update(dt, this.input, this.particles, this.map, stressTargetAlignments);
+      const currentStressTarget = this.map.getStressTargetAt(this.player);
+      if (currentStressTarget && stressTargetAlignments[currentStressTarget] >= 0.8) {
+        this.map.completeStressTarget(currentStressTarget);
+      }
       for (const h of this.hazards) {
         h.blockPlayer(this.player);
       }
       this.particles.update(dt);
 
-      // Level 1 Destination check
       if (this.map.checkDestination(this.player)) {
-        this.score += 500;
-        this._saveBestScore();
-        this.audio.playHarmonicBurst();
-        this.state = STATES.VICTORY;
-        this.input.clearTransient();
+        this._completeLevel(this.map.getRoom().levelNumber);
         return;
       }
 
@@ -356,9 +402,10 @@
         }
       }
 
-      // Guided starter level: calm geysers, no random hazards, progressive tutorial
+      // Guided first level: calm geysers, no random hazards, progressive tutorial
       if (this.map.currentRoomId === "starter") {
         this.pressurePhase = "CALM";
+        this.map.setPressurePhase(this.pressurePhase);
         if (this.starterStep === 0 && this.polariscope.getStressVisibility() >= 0.78) {
           this.starterStep = 1;
         } else if (this.starterStep === 1 && this.player.grounded && this.player.feetY < 520) {
@@ -748,7 +795,13 @@
         this.polariscope.filter1Deg,
         this.polariscope.filter2Deg
       );
-      this.map.draw(r, this.time, this.polariscope.getStressVisibility(), stressTargetAlignments);
+      this.map.draw(
+        r,
+        this.time,
+        this.polariscope.getStressVisibility(),
+        stressTargetAlignments,
+        this.state !== STATES.MENU && this.state !== STATES.INSTRUCTIONS
+      );
 
       // Layer 3c: Vent Steam Polariscope Machine with two rotatable cross filters
       this.polariscope.draw(r, this.time);
@@ -781,6 +834,8 @@
 
       if (this.state === STATES.MENU) {
         this._drawMenuOverlay();
+      } else if (this.state === STATES.INSTRUCTIONS) {
+        this._drawInstructionsOverlay();
       } else if (this.state === STATES.PAUSED) {
         this._drawPauseOverlay();
       } else if (this.state === STATES.GAME_OVER) {
@@ -921,7 +976,7 @@
       ctx.textBaseline = "middle";
       ctx.fillStyle = room.accent;
       ctx.font = "800 12px 'Segoe UI', system-ui, sans-serif";
-      ctx.fillText(`LEVEL  •  ${room.name}`, panelX + 16, panelY + 18);
+      ctx.fillText(`LEVEL ${room.levelNumber}  •  ${room.name}`, panelX + 16, panelY + 18);
 
       ctx.fillStyle = COLORS.textMuted;
       ctx.font = "700 9px 'Segoe UI', system-ui, sans-serif";
@@ -964,12 +1019,14 @@
         objective = [
           "Align filters to reveal the safe bridge.",
           "Jump onto the glowing glass bridge.",
-          "Reach the right-hand basin portal.",
+          "Reach the golden exit beacon.",
         ][this.starterStep];
+      } else if (hasStressTargets) {
+        objective = this.map.hasCompletedAllStressTargets()
+          ? "Reach the Caldera Exit."
+          : "Align and stand on both shear bridges.";
       } else if (room.destination) {
         objective = "Reach the golden destination beacon.";
-      } else if (hasStressTargets) {
-        objective = "Align each stress bridge to its own angles.";
       } else {
         objective = "Reach a glowing archway; collect prisms.";
       }
@@ -990,8 +1047,13 @@
         for (let i = 0; i < room.stressTargets.length; i++) {
           const target = room.stressTargets[i];
           const progress = alignments[target.id] || 0;
-          const state = progress >= 0.8 ? "OPEN" : `ALIGN ${Math.round(progress * 100)}%`;
-          ctx.fillStyle = progress >= 0.8 ? POLARITIES[i].color : COLORS.textMuted;
+          const completed = this.map.isStressTargetComplete(target.id);
+          const state = completed
+            ? "CLEARED"
+            : progress >= 0.8
+              ? "OPEN"
+              : `ALIGN ${Math.round(progress * 100)}%`;
+          ctx.fillStyle = completed || progress >= 0.8 ? POLARITIES[i].color : COLORS.textMuted;
           ctx.fillText(
             `${target.label}  •  F1 ${target.filter1Deg}° / F2 ${target.filter2Deg}°  •  ${state}`,
             panelX + 16,
@@ -1161,16 +1223,87 @@
       ctx.font = "500 13px 'Segoe UI', system-ui, sans-serif";
       ctx.fillText("A / D or mouse: Move   •   Space / Click: Flip   •   Wheel: Rotate analyzer", cx, 347);
 
-      // High score pill (placed above the standing explorer so silhouette stays clear)
+      // Keep the high score clear of both buttons and the explorer.
       if (this.bestScore > 0) {
         ctx.fillStyle = COLORS.prismEdge;
         ctx.font = "700 15px 'Segoe UI', system-ui, sans-serif";
-        ctx.fillText(`BEST SCORE: ${this.bestScore.toLocaleString()}`, cx, 476);
+        ctx.fillText(`BEST SCORE: ${this.bestScore.toLocaleString()}`, cx, 378);
       }
 
       ctx.restore();
 
       r.drawButton(this.uiButtons.play, "PLAY  (ENTER)", POLARITIES[0].color, this._isHovered(this.uiButtons.play));
+      r.drawButton(
+        this.uiButtons.instructions,
+        "HOW TO PLAY  (I)",
+        POLARITIES[1].color,
+        this._isHovered(this.uiButtons.instructions)
+      );
+    }
+
+    _drawInstructionsOverlay() {
+      const r = this.renderer;
+      const ctx = r.ctx;
+      const cx = WIDTH * 0.5;
+
+      ctx.save();
+      ctx.fillStyle = "rgba(4, 12, 20, 0.66)";
+      ctx.fillRect(0, 0, WIDTH, HEIGHT);
+      r.drawRoundRect(cx - 390, 142, 780, 446, 18, COLORS.panelBg, COLORS.panelBorder, 1.8);
+
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = COLORS.prismCore;
+      ctx.font = "800 34px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText("FIELD GUIDE", cx, 190);
+
+      const leftX = cx - 360;
+      const rightX = cx + 24;
+      r.drawRoundRect(leftX, 220, 336, 258, 12, "rgba(10, 26, 39, 0.84)", COLORS.panelBorder, 1);
+      r.drawRoundRect(rightX, 220, 336, 258, 12, "rgba(10, 26, 39, 0.84)", COLORS.panelBorder, 1);
+
+      ctx.textAlign = "left";
+      ctx.fillStyle = POLARITIES[0].color;
+      ctx.font = "800 13px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText("LEVEL 1  •  POLARISCOPE APPROACH", leftX + 18, 250);
+      ctx.fillStyle = COLORS.textPrimary;
+      ctx.font = "500 12px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText("Rotate both filters to reveal the safe bridge.", leftX + 18, 278);
+      ctx.fillText("Jump onto it, then reach the golden beacon.", leftX + 18, 299);
+
+      ctx.fillStyle = POLARITIES[1].color;
+      ctx.font = "800 13px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText("LEVEL 2  •  SINTER BASIN", leftX + 18, 350);
+      ctx.fillStyle = COLORS.textPrimary;
+      ctx.font = "500 12px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText("Read each shear's F1/F2 angles in the HUD.", leftX + 18, 378);
+      ctx.fillText("Align and stand on both bridges to clear them.", leftX + 18, 399);
+      ctx.fillText("Then reach the exit; surges make glass slick.", leftX + 18, 420);
+
+      ctx.fillStyle = COLORS.prismCore;
+      ctx.font = "800 13px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText("CONTROLS", rightX + 18, 250);
+      ctx.fillStyle = COLORS.textPrimary;
+      ctx.font = "500 12px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText("Move: A/D or steer with the mouse", rightX + 18, 278);
+      ctx.fillText("Jump / drop: W or ↑  /  S or ↓", rightX + 18, 302);
+      ctx.fillText("Rotate filters: Q/E  •  J/L or mouse wheel", rightX + 18, 326);
+      ctx.fillText("Flip polarity: Space or click", rightX + 18, 350);
+      ctx.fillText("Open a vent: F  •  Pause: P or Esc", rightX + 18, 374);
+      ctx.fillText("Mute: M  •  Field guide: I", rightX + 18, 398);
+
+      ctx.textAlign = "center";
+      ctx.fillStyle = COLORS.textMuted;
+      ctx.font = "600 11px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText("ENTER / ESC TO RETURN", cx, 510);
+      ctx.restore();
+
+      r.drawButton(
+        this.uiButtons.back,
+        "BACK TO TITLE",
+        POLARITIES[0].color,
+        this._isHovered(this.uiButtons.back)
+      );
     }
 
     _drawPauseOverlay() {
@@ -1263,6 +1396,7 @@
       const r = this.renderer;
       const ctx = r.ctx;
       const cx = WIDTH * 0.5;
+      const firstLevelComplete = this.completedLevel === 1;
 
       ctx.save();
       ctx.fillStyle = "rgba(4, 14, 22, 0.62)";
@@ -1272,12 +1406,18 @@
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillStyle = COLORS.prismEdge;
-      ctx.font = "800 42px 'Segoe UI', system-ui, sans-serif";
-      ctx.fillText("LEVEL 1 COMPLETE!", cx, 236);
+      ctx.font = "800 40px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText(firstLevelComplete ? "LEVEL 1 COMPLETE!" : "BASIN MASTERED!", cx, 236);
 
       ctx.fillStyle = COLORS.textPrimary;
-      ctx.font = "600 18px 'Segoe UI', system-ui, sans-serif";
-      ctx.fillText("You revealed and crossed the safe transparent bridge!", cx, 290);
+      ctx.font = "600 16px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText(
+        firstLevelComplete
+          ? "The bridge is crossed. The Sinter Basin awaits."
+          : "Both shear bridges are clear. The caldera is stable.",
+        cx,
+        290
+      );
 
       ctx.fillStyle = COLORS.textMuted;
       ctx.font = "600 13px 'Segoe UI', system-ui, sans-serif";
@@ -1289,7 +1429,7 @@
 
       r.drawButton(
         this.uiButtons.nextLevel,
-        "CONTINUE  (ENTER)",
+        firstLevelComplete ? "ENTER LEVEL 2  (ENTER)" : "PLAY AGAIN  (ENTER)",
         COLORS.prismEdge,
         this._isHovered(this.uiButtons.nextLevel)
       );

@@ -24,6 +24,7 @@
     // Game states
     STATES: Object.freeze({
       MENU: "MENU",
+      INSTRUCTIONS: "INSTRUCTIONS",
       PLAYING: "PLAYING",
       PAUSED: "PAUSED",
       GAME_OVER: "GAME_OVER",
