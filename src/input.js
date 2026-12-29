@@ -111,6 +111,9 @@
       if (code === "KeyW" || code === "ArrowUp") {
         this.pendingActions.add("jump");
       }
+      if (code === "KeyF") {
+        this.pendingActions.add("vent");
+      }
       if (code === "Enter" || code === "Space") {
         this.pendingActions.add("confirm");
       }

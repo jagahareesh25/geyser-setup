@@ -267,6 +267,9 @@
       if (this.input.consumeAction("flip")) {
         this._tryFlipPlayer();
       }
+      if (this.input.consumeAction("vent")) {
+        this._triggerNearestVent();
+      }
       // Consume unused confirm presses
       this.input.consumeAction("confirm");
 
@@ -346,6 +349,32 @@
       const band = POLARITIES[this.player.polarity];
       this.audio.playFlip(this.player.polarity);
       this.particles.spawnRing(this.player.x, this.player.y, band.color, 20, 62, 0.24, 2.5);
+    }
+
+    _triggerNearestVent() {
+      let nearest = null;
+      let bestDist = 78;
+      for (const vent of this.vents) {
+        const d = Math.abs(vent.x - this.player.x);
+        if (d < bestDist && vent.state === "idle") {
+          bestDist = d;
+          nearest = vent;
+        }
+      }
+      if (!nearest) return;
+
+      // Manually open the geothermal valve matching the player's current polarity
+      nearest.trigger(this.player.polarity, 0.35, 1.85);
+      const band = POLARITIES[this.player.polarity];
+      this.particles.spawnRing(nearest.x, nearest.y - 10, band.color, 14, 90, 0.32, 3);
+      this.particles.spawnText(nearest.x, nearest.y - 42, "VALVE OPEN", band.core, 15);
+
+      // Influence surrounding environment: loft nearby prisms on the steam draft
+      for (const prism of this.prisms) {
+        if (Math.abs(prism.x - nearest.x) < 160) {
+          prism.baseY = Math.max(240, prism.baseY - 48);
+        }
+      }
     }
 
     _getDifficulty() {
@@ -434,6 +463,10 @@
       const band = POLARITIES[vent.polarity];
       this.player.refractGlow = 1;
       this.comboTimer = SCORING.comboTimeout;
+
+      // Interactive steam updraft: matching plume buoys the explorer upward toward upper lanes
+      this.player.vy = Math.min(this.player.vy, -280);
+      this.player.grounded = false;
 
       this.score += SCORING.refractTickScore * this.combo * dt;
       this.refractTimeAccum += dt;
@@ -713,7 +746,7 @@
       ctx.fillStyle = "rgba(210, 236, 245, 0.72)";
       ctx.font = "600 13px 'Segoe UI', system-ui, sans-serif";
       ctx.fillText(
-        "A / D or ← / → : Move   •   W / ↑ : Jump   •   S / ↓ : Drop   •   Space / Click : Flip Polarity   •   P : Pause",
+        "A/D or ←/→: Move  •  W/↑: Jump  •  F: Vent Valve  •  Q/E & J/L: Polariscope  •  Space: Flip",
         WIDTH * 0.5,
         HEIGHT - 24
       );
