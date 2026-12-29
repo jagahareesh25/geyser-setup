@@ -1,0 +1,203 @@
+(function (global) {
+  "use strict";
+
+  const App = (global.GeyserApp = global.GeyserApp || {});
+
+  /**
+   * Unified keyboard, mouse, and touch input manager.
+   * Converts screen coordinates into the fixed virtual canvas world space.
+   */
+  class InputManager {
+    constructor(canvas, renderer, audio) {
+      this.canvas = canvas;
+      this.renderer = renderer;
+      this.audio = audio;
+
+      this.keys = new Set();
+      this.pendingActions = new Set();
+      this.pointerClicks = [];
+
+      this.pointer = {
+        active: false,
+        down: false,
+        x: App.CONFIG.WIDTH * 0.5,
+        y: App.CONFIG.HEIGHT * 0.45,
+        moved: false,
+      };
+
+      // "keyboard" or "pointer" — prevents pointer rest position from fighting WASD
+      this.controlMode = "keyboard";
+
+      this._onKeyDown = this._onKeyDown.bind(this);
+      this._onKeyUp = this._onKeyUp.bind(this);
+      this._onBlur = this._onBlur.bind(this);
+      this._onPointerDown = this._onPointerDown.bind(this);
+      this._onPointerMove = this._onPointerMove.bind(this);
+      this._onPointerUp = this._onPointerUp.bind(this);
+      this._onPointerLeave = this._onPointerLeave.bind(this);
+      this._onContextMenu = this._onContextMenu.bind(this);
+
+      this.attach();
+    }
+
+    attach() {
+      global.addEventListener("keydown", this._onKeyDown, { passive: false });
+      global.addEventListener("keyup", this._onKeyUp);
+      global.addEventListener("blur", this._onBlur);
+
+      this.canvas.addEventListener("pointerdown", this._onPointerDown);
+      this.canvas.addEventListener("pointermove", this._onPointerMove);
+      global.addEventListener("pointerup", this._onPointerUp);
+      this.canvas.addEventListener("pointerleave", this._onPointerLeave);
+      this.canvas.addEventListener("contextmenu", this._onContextMenu);
+    }
+
+    detach() {
+      global.removeEventListener("keydown", this._onKeyDown);
+      global.removeEventListener("keyup", this._onKeyUp);
+      global.removeEventListener("blur", this._onBlur);
+
+      this.canvas.removeEventListener("pointerdown", this._onPointerDown);
+      this.canvas.removeEventListener("pointermove", this._onPointerMove);
+      global.removeEventListener("pointerup", this._onPointerUp);
+      this.canvas.removeEventListener("pointerleave", this._onPointerLeave);
+      this.canvas.removeEventListener("contextmenu", this._onContextMenu);
+    }
+
+    _onKeyDown(event) {
+      this.audio.unlock();
+      const code = event.code;
+
+      if (
+        code === "ArrowUp" ||
+        code === "ArrowDown" ||
+        code === "ArrowLeft" ||
+        code === "ArrowRight" ||
+        code === "Space"
+      ) {
+        event.preventDefault();
+      }
+
+      const isRepeat = this.keys.has(code);
+      this.keys.add(code);
+
+      if (
+        code === "KeyW" ||
+        code === "KeyA" ||
+        code === "KeyS" ||
+        code === "KeyD" ||
+        code === "ArrowUp" ||
+        code === "ArrowDown" ||
+        code === "ArrowLeft" ||
+        code === "ArrowRight"
+      ) {
+        this.controlMode = "keyboard";
+      }
+
+      if (isRepeat) return;
+
+      if (code === "Space" || code === "KeyZ" || code === "KeyX" || code === "ShiftLeft" || code === "ShiftRight") {
+        this.pendingActions.add("flip");
+      }
+      if (code === "Enter" || code === "Space") {
+        this.pendingActions.add("confirm");
+      }
+      if (code === "KeyP" || code === "Escape") {
+        this.pendingActions.add("pause");
+      }
+      if (code === "KeyR") {
+        this.pendingActions.add("restart");
+      }
+      if (code === "KeyM") {
+        this.pendingActions.add("mute");
+      }
+    }
+
+    _onKeyUp(event) {
+      this.keys.delete(event.code);
+    }
+
+    _onBlur() {
+      this.keys.clear();
+      this.pointer.down = false;
+    }
+
+    _updatePointerCoords(event) {
+      const world = this.renderer.screenToWorld(event.clientX, event.clientY);
+      this.pointer.x = world.x;
+      this.pointer.y = world.y;
+      this.pointer.active = true;
+      return world;
+    }
+
+    _onPointerDown(event) {
+      this.audio.unlock();
+      const world = this._updatePointerCoords(event);
+      this.pointer.down = true;
+      this.pointer.moved = false;
+      this.controlMode = "pointer";
+      this.pointerClicks.push({ x: world.x, y: world.y, button: event.button });
+    }
+
+    _onPointerMove(event) {
+      this._updatePointerCoords(event);
+      this.pointer.moved = true;
+      // Touch only switches to pointer when pressed; mouse smoothly steers inside canvas
+      if (event.pointerType !== "touch" || this.pointer.down) {
+        this.controlMode = "pointer";
+      }
+    }
+
+    _onPointerUp() {
+      this.pointer.down = false;
+    }
+
+    _onPointerLeave() {
+      if (!this.pointer.down) {
+        this.pointer.active = false;
+      }
+    }
+
+    _onContextMenu(event) {
+      event.preventDefault();
+    }
+
+    getMoveAxis() {
+      let x = 0;
+      let y = 0;
+      if (this.keys.has("KeyA") || this.keys.has("ArrowLeft")) x -= 1;
+      if (this.keys.has("KeyD") || this.keys.has("ArrowRight")) x += 1;
+      if (this.keys.has("KeyW") || this.keys.has("ArrowUp")) y -= 1;
+      if (this.keys.has("KeyS") || this.keys.has("ArrowDown")) y += 1;
+
+      const mag = Math.hypot(x, y);
+      if (mag > 1) {
+        x /= mag;
+        y /= mag;
+      }
+      return { x, y };
+    }
+
+    consumeAction(action) {
+      if (this.pendingActions.has(action)) {
+        this.pendingActions.delete(action);
+        return true;
+      }
+      return false;
+    }
+
+    consumeClicks() {
+      if (this.pointerClicks.length === 0) return [];
+      const clicks = this.pointerClicks;
+      this.pointerClicks = [];
+      return clicks;
+    }
+
+    clearTransient() {
+      this.pendingActions.clear();
+      this.pointerClicks.length = 0;
+    }
+  }
+
+  App.InputManager = InputManager;
+})(window);

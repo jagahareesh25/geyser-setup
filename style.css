@@ -1,0 +1,50 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: #060d14;
+  color: #e6f4fb;
+  font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+.stage {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(circle at 50% 35%, rgba(28, 72, 102, 0.35), rgba(6, 13, 20, 0.96) 72%);
+}
+
+#gameCanvas {
+  display: block;
+  outline: none;
+  cursor: crosshair;
+  border-radius: 6px;
+  box-shadow:
+    0 24px 70px rgba(0, 0, 0, 0.65),
+    0 0 0 1px rgba(132, 206, 232, 0.14);
+  background: #0a1622;
+}
+
+.noscript-msg {
+  padding: 1rem 1.5rem;
+  border: 1px solid rgba(56, 232, 255, 0.35);
+  border-radius: 8px;
+  background: rgba(11, 22, 34, 0.9);
+  color: #e6f4fb;
+}

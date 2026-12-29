@@ -1,0 +1,917 @@
+(function (global) {
+  "use strict";
+
+  const App = (global.GeyserApp = global.GeyserApp || {});
+  const {
+    WIDTH,
+    HEIGHT,
+    GROUND_Y,
+    PLAY_MARGIN_X,
+    PLAY_MIN_Y,
+    PLAY_MAX_Y,
+    STATES,
+    POLARITIES,
+    COLORS,
+    PLAYER,
+    VENTS,
+    PRISMS,
+    SCORING,
+    GAME_OVER_LOCK,
+    STORAGE_KEY_BEST,
+    TITLE,
+  } = App.CONFIG;
+
+  /**
+   * Core Game Controller.
+   * Owns the requestAnimationFrame loop, fixed-cap delta timing, state machine,
+   * vent wave director, collision checks, scoring, and canvas-rendered UI overlays.
+   */
+  class Game {
+    constructor(canvas) {
+      this.canvas = canvas;
+      this.renderer = new App.Renderer(canvas);
+      this.audio = new App.AudioSystem();
+      this.input = new App.InputManager(canvas, this.renderer, this.audio);
+
+      this.player = new App.PlayerLens();
+      this.particles = new App.ParticleSystem();
+      this.vents = this._createVents();
+      this.prisms = [];
+
+      this.state = STATES.MENU;
+      this.time = 0;
+      this.elapsedRun = 0;
+      this.lastFrameTime = 0;
+      this.rafId = 0;
+      this.hitstopTimer = 0;
+      this.gameOverLock = 0;
+
+      // Score & progression metrics
+      this.score = 0;
+      this.bestScore = this._loadBestScore();
+      this.combo = 1;
+      this.maxCombo = 1;
+      this.comboTimer = 0;
+      this.resonance = 0;
+      this.refractTimeAccum = 0;
+      this.refractSoundAccum = 0;
+      this.prismCount = 0;
+      this.refractTicks = 0;
+      this.burstCount = 0;
+
+      // Spawner timers
+      this.ventSpawnTimer = 0.8;
+      this.prismSpawnTimer = 1.6;
+      this.ambientTimer = 0.9;
+
+      // Interactive UI button hitboxes (virtual world coords)
+      this.uiButtons = {
+        play: { x: WIDTH * 0.5 - 120, y: 470, w: 240, h: 60 },
+        resume: { x: WIDTH * 0.5 - 120, y: 332, w: 240, h: 54 },
+        restartPause: { x: WIDTH * 0.5 - 120, y: 400, w: 240, h: 54 },
+        retry: { x: WIDTH * 0.5 - 124, y: 500, w: 248, h: 58 },
+        mute: { x: WIDTH - 104, y: 20, w: 38, h: 38 },
+        pause: { x: WIDTH - 58, y: 20, w: 38, h: 38 },
+      };
+
+      this._loop = this._loop.bind(this);
+    }
+
+    _createVents() {
+      const vents = [];
+      const span = WIDTH - 260;
+      const startX = 130;
+      for (let i = 0; i < VENTS.count; i++) {
+        const x = startX + (span * i) / (VENTS.count - 1);
+        vents.push(new App.GeyserVent(i, x));
+      }
+      return vents;
+    }
+
+    _loadBestScore() {
+      try {
+        const val = Number(global.localStorage.getItem(STORAGE_KEY_BEST));
+        return Number.isFinite(val) && val > 0 ? Math.floor(val) : 0;
+      } catch {
+        return 0;
+      }
+    }
+
+    _saveBestScore() {
+      if (this.score > this.bestScore) {
+        this.bestScore = Math.floor(this.score);
+        try {
+          global.localStorage.setItem(STORAGE_KEY_BEST, String(this.bestScore));
+        } catch {
+          // Ignore storage quota/privacy restrictions
+        }
+      }
+    }
+
+    start() {
+      this.lastFrameTime = performance.now();
+      this.rafId = global.requestAnimationFrame(this._loop);
+    }
+
+    destroy() {
+      if (this.rafId) global.cancelAnimationFrame(this.rafId);
+      this.input.detach();
+      this.renderer.destroy();
+    }
+
+    startNewRun() {
+      this.audio.unlock();
+      this.audio.playStart();
+      this.input.clearTransient();
+
+      this.state = STATES.PLAYING;
+      this.elapsedRun = 0;
+      this.hitstopTimer = 0;
+      this.score = 0;
+      this.combo = 1;
+      this.maxCombo = 1;
+      this.comboTimer = 0;
+      this.resonance = 0;
+      this.refractTimeAccum = 0;
+      this.refractSoundAccum = 0;
+      this.prismCount = 0;
+      this.refractTicks = 0;
+      this.burstCount = 0;
+
+      this.player.reset();
+      this.particles.reset();
+      this.prisms.length = 0;
+      for (const vent of this.vents) vent.reset();
+
+      this.ventSpawnTimer = 0.7;
+      this.prismSpawnTimer = 1.4;
+      this._spawnPrism();
+    }
+
+    _loop(now) {
+      const rawDt = (now - this.lastFrameTime) / 1000;
+      this.lastFrameTime = now;
+      const dt = Math.min(App.CONFIG.MAX_DT, Math.max(0, rawDt));
+
+      this.update(dt);
+      this.render();
+
+      this.rafId = global.requestAnimationFrame(this._loop);
+    }
+
+    _pointInRect(x, y, r) {
+      return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+    }
+
+    _isHovered(rect) {
+      return this.input.pointer.active && this._pointInRect(this.input.pointer.x, this.input.pointer.y, rect);
+    }
+
+    update(dt) {
+      this.time += dt;
+      this.renderer.updateEffects(dt);
+
+      // Global mute toggle
+      if (this.input.consumeAction("mute")) {
+        this.audio.toggleMute();
+      }
+
+      const clicks = this.input.consumeClicks();
+      for (const click of clicks) {
+        if (this._pointInRect(click.x, click.y, this.uiButtons.mute)) {
+          this.audio.toggleMute();
+          continue;
+        }
+        if (this.state === STATES.MENU && this._pointInRect(click.x, click.y, this.uiButtons.play)) {
+          this.startNewRun();
+          return;
+        }
+        if (this.state === STATES.PLAYING && this._pointInRect(click.x, click.y, this.uiButtons.pause)) {
+          this.state = STATES.PAUSED;
+          this.input.clearTransient();
+          return;
+        }
+        if (this.state === STATES.PAUSED) {
+          if (this._pointInRect(click.x, click.y, this.uiButtons.resume)) {
+            this.state = STATES.PLAYING;
+            return;
+          }
+          if (this._pointInRect(click.x, click.y, this.uiButtons.restartPause)) {
+            this.startNewRun();
+            return;
+          }
+        }
+        if (
+          this.state === STATES.GAME_OVER &&
+          this.gameOverLock <= 0 &&
+          this._pointInRect(click.x, click.y, this.uiButtons.retry)
+        ) {
+          this.startNewRun();
+          return;
+        }
+        // Any other click during active play flips polarization
+        if (this.state === STATES.PLAYING) {
+          this._tryFlipPlayer();
+        }
+      }
+
+      if (this.state === STATES.MENU) {
+        if (this.input.consumeAction("confirm")) {
+          this.startNewRun();
+          return;
+        }
+        this._updateAmbientScene(dt);
+        return;
+      }
+
+      if (this.state === STATES.PAUSED) {
+        if (this.input.consumeAction("pause")) {
+          this.state = STATES.PLAYING;
+          return;
+        }
+        if (this.input.consumeAction("restart")) {
+          this.startNewRun();
+        }
+        return;
+      }
+
+      if (this.state === STATES.GAME_OVER) {
+        this.gameOverLock = Math.max(0, this.gameOverLock - dt);
+        this.particles.update(dt);
+        for (const vent of this.vents) vent.update(dt, this.audio, this.particles, true);
+        if (this.gameOverLock <= 0 && (this.input.consumeAction("confirm") || this.input.consumeAction("restart"))) {
+          this.startNewRun();
+        }
+        return;
+      }
+
+      // PLAYING state
+      if (this.input.consumeAction("pause")) {
+        this.state = STATES.PAUSED;
+        this.input.clearTransient();
+        return;
+      }
+      if (this.input.consumeAction("restart")) {
+        this.startNewRun();
+        return;
+      }
+      if (this.input.consumeAction("flip")) {
+        this._tryFlipPlayer();
+      }
+      // Consume unused confirm presses
+      this.input.consumeAction("confirm");
+
+      // Brief impact hitstop for tactile game feel
+      if (this.hitstopTimer > 0) {
+        this.hitstopTimer = Math.max(0, this.hitstopTimer - dt);
+        return;
+      }
+
+      this.elapsedRun += dt;
+      this.player.update(dt, this.input);
+      this.particles.update(dt);
+
+      // Combo decay timer
+      if (this.combo > 1) {
+        this.comboTimer -= dt;
+        if (this.comboTimer <= 0) {
+          this.combo = 1;
+          this.comboTimer = 0;
+        }
+      }
+
+      // Update wave directors
+      this._updateVentDirector(dt);
+      this._updatePrisms(dt);
+
+      // Update vents and evaluate plume interactions
+      let isRefracting = false;
+      for (const vent of this.vents) {
+        vent.update(dt, this.audio, this.particles, false);
+
+        if (vent.intersectsPlayer(this.player)) {
+          if (vent.polarity === this.player.polarity) {
+            isRefracting = true;
+            this._applyRefraction(dt, vent);
+          } else if (this.player.invulnTimer <= 0) {
+            this._applyDamage(vent);
+          }
+        }
+      }
+
+      if (!isRefracting) {
+        this.refractTimeAccum = 0;
+      }
+
+      this._saveBestScore();
+    }
+
+    _updateAmbientScene(dt) {
+      this.particles.update(dt);
+      this.ambientTimer -= dt;
+      if (this.ambientTimer <= 0) {
+        this.ambientTimer = 1.45 + Math.random() * 0.9;
+        const idle = this.vents.filter((v) => v.state === "idle");
+        if (idle.length > 0) {
+          const vent = idle[Math.floor(Math.random() * idle.length)];
+          vent.trigger(Math.random() < 0.5 ? 0 : 1, 1.35, 1.4);
+        }
+      }
+      for (const vent of this.vents) {
+        vent.update(dt, this.audio, this.particles, true);
+      }
+    }
+
+    _tryFlipPlayer() {
+      if (!this.player.flip()) return;
+      const band = POLARITIES[this.player.polarity];
+      this.audio.playFlip(this.player.polarity);
+      this.particles.spawnRing(this.player.x, this.player.y, band.color, 20, 62, 0.24, 2.5);
+    }
+
+    _getDifficulty() {
+      // Smoothly ramps from 0.0 to 1.0 over ~90 seconds
+      return Math.min(1, this.elapsedRun / 90);
+    }
+
+    _updateVentDirector(dt) {
+      const diff = this._getDifficulty();
+      this.ventSpawnTimer -= dt;
+      if (this.ventSpawnTimer > 0) return;
+
+      const idleVents = this.vents.filter((v) => v.state === "idle");
+      if (idleVents.length > 0) {
+        // Occasionally fire 2 vents as intensity rises (never all 5 at once)
+        const maxSimultaneous = diff > 0.55 ? 3 : 2;
+        const activeCount = VENTS.count - idleVents.length;
+        const canLaunch = Math.max(0, maxSimultaneous - activeCount);
+
+        if (canLaunch > 0) {
+          const burstCount = diff > 0.22 && canLaunch >= 2 && Math.random() < 0.25 + diff * 0.3 ? 2 : 1;
+          for (let i = 0; i < burstCount && idleVents.length > 0; i++) {
+            const pickIdx = Math.floor(Math.random() * idleVents.length);
+            const vent = idleVents.splice(pickIdx, 1)[0];
+            const polarity = Math.random() < 0.5 ? 0 : 1;
+            const telegraph =
+              VENTS.baseTelegraph - diff * (VENTS.baseTelegraph - VENTS.minTelegraph);
+            const erupt =
+              VENTS.baseEruptDuration + diff * (VENTS.maxEruptDuration - VENTS.baseEruptDuration);
+            vent.trigger(polarity, telegraph, erupt);
+          }
+        }
+      }
+
+      const interval = VENTS.baseInterval - diff * (VENTS.baseInterval - VENTS.minInterval);
+      this.ventSpawnTimer = interval * (0.85 + Math.random() * 0.3);
+    }
+
+    _spawnPrism() {
+      const marginX = PLAY_MARGIN_X + 70;
+      const x = marginX + Math.random() * (WIDTH - marginX * 2);
+      const y = PLAY_MIN_Y + 46 + Math.random() * (PLAY_MAX_Y - PLAY_MIN_Y - 110);
+      this.prisms.push(new App.OpticalPrism(x, y));
+    }
+
+    _updatePrisms(dt) {
+      const diff = this._getDifficulty();
+      this.prismSpawnTimer -= dt;
+      if (this.prismSpawnTimer <= 0 && this.prisms.length < 2) {
+        this._spawnPrism();
+        this.prismSpawnTimer =
+          PRISMS.baseSpawnInterval - diff * (PRISMS.baseSpawnInterval - PRISMS.minSpawnInterval);
+      }
+
+      for (let i = this.prisms.length - 1; i >= 0; i--) {
+        const prism = this.prisms[i];
+        prism.update(dt);
+
+        const dist = Math.hypot(this.player.x - prism.x, this.player.y - prism.y);
+        if (dist <= this.player.radius + prism.radius + 4) {
+          prism.collected = true;
+          this._collectPrism(prism);
+        }
+
+        if (prism.isExpired()) {
+          this.prisms.splice(i, 1);
+        }
+      }
+    }
+
+    _collectPrism(prism) {
+      this.prismCount += 1;
+      this.combo = Math.min(SCORING.maxCombo, this.combo + 1);
+      this.maxCombo = Math.max(this.maxCombo, this.combo);
+      this.comboTimer = SCORING.comboTimeout;
+
+      const gained = PRISMS.scoreValue * this.combo;
+      this.score += gained;
+      this.addResonance(PRISMS.resonanceGain);
+
+      this.audio.playPrism(this.combo);
+      this.particles.spawnBurst(prism.x, prism.y, COLORS.prismEdge, 16, 70, 210);
+      this.particles.spawnRing(prism.x, prism.y, COLORS.prismCore, 12, 74, 0.34, 2.5);
+      this.particles.spawnText(prism.x, prism.y - 16, `+${gained}`, COLORS.prismCore, 22);
+    }
+
+    _applyRefraction(dt, vent) {
+      const band = POLARITIES[vent.polarity];
+      this.player.refractGlow = 1;
+      this.comboTimer = SCORING.comboTimeout;
+
+      this.score += SCORING.refractTickScore * this.combo * dt;
+      this.refractTimeAccum += dt;
+      this.refractSoundAccum += dt;
+
+      if (this.refractTimeAccum >= 0.45) {
+        this.refractTimeAccum = 0;
+        this.refractTicks += 1;
+        this.combo = Math.min(SCORING.maxCombo, this.combo + 1);
+        this.maxCombo = Math.max(this.maxCombo, this.combo);
+        this.particles.spawnText(
+          this.player.x,
+          this.player.y - 36,
+          `x${this.combo}`,
+          band.core,
+          17
+        );
+      }
+
+      if (this.refractSoundAccum >= 0.14) {
+        this.refractSoundAccum = 0;
+        this.audio.playRefractTick(this.combo);
+      }
+
+      if (Math.random() < dt * 26) {
+        this.particles.spawnSpark(
+          this.player.x + (Math.random() - 0.5) * 32,
+          this.player.y + (Math.random() - 0.5) * 32,
+          (Math.random() - 0.5) * 140,
+          -90 - Math.random() * 140,
+          Math.random() < 0.45 ? band.core : band.color,
+          0.35
+        );
+      }
+
+      this.addResonance(SCORING.resonancePerSecond * dt);
+    }
+
+    addResonance(amount) {
+      this.resonance = Math.min(100, this.resonance + amount);
+      if (this.resonance >= 100) {
+        this._triggerHarmonicBurst();
+      }
+    }
+
+    _triggerHarmonicBurst() {
+      this.resonance = 0;
+      this.burstCount += 1;
+      const bonus = SCORING.harmonicBurstBonus * Math.max(1, Math.min(this.combo, 4));
+      this.score += bonus;
+
+      this.audio.playHarmonicBurst();
+      this.renderer.addShake(9, 0.34);
+      this.renderer.addFlash(COLORS.prismCore, 0.32);
+
+      this.particles.spawnRing(this.player.x, this.player.y, COLORS.prismCore, 24, 520, 0.55, 6);
+      this.particles.spawnRing(
+        this.player.x,
+        this.player.y,
+        POLARITIES[this.player.polarity].color,
+        18,
+        360,
+        0.48,
+        4
+      );
+      this.particles.spawnBurst(this.player.x, this.player.y, COLORS.prismEdge, 28, 120, 380);
+      this.particles.spawnText(
+        this.player.x,
+        this.player.y - 44,
+        `HARMONIC +${bonus}`,
+        COLORS.prismCore,
+        26
+      );
+
+      // Pacify active opposing vents and reward a fresh prism
+      for (const vent of this.vents) {
+        if (vent.state === "erupting" || vent.state === "telegraph") {
+          vent.cancelToCooldown();
+        }
+      }
+      if (this.prisms.length < 3) {
+        this._spawnPrism();
+      }
+    }
+
+    _applyDamage(vent) {
+      this.player.shields -= 1;
+      this.player.invulnTimer = PLAYER.invulnDuration;
+      this.combo = 1;
+      this.comboTimer = 0;
+      this.hitstopTimer = 0.065;
+
+      // Knock away from the center of the offending vent
+      const pushDir = this.player.x < vent.x ? -1 : 1;
+      this.player.vx = pushDir * 360;
+      this.player.vy = -120;
+
+      this.audio.playHit();
+      this.renderer.addShake(11, 0.28);
+      this.renderer.addFlash(COLORS.danger, 0.28);
+      this.particles.spawnBurst(this.player.x, this.player.y, COLORS.danger, 20, 90, 290);
+      this.particles.spawnRing(this.player.x, this.player.y, COLORS.danger, 18, 92, 0.32, 3.5);
+      this.particles.spawnText(this.player.x, this.player.y - 34, "PHASE MISMATCH", COLORS.danger, 18);
+
+      if (this.player.shields <= 0) {
+        this._saveBestScore();
+        this.state = STATES.GAME_OVER;
+        this.gameOverLock = GAME_OVER_LOCK;
+        this.audio.playGameOver();
+        this.input.clearTransient();
+      }
+    }
+
+    render() {
+      const r = this.renderer;
+      const ctx = r.ctx;
+
+      r.beginFrame();
+      r.drawAmbientCaustics(this.time);
+
+      // Layer 1: Geyser plumes & telegraph columns
+      for (const vent of this.vents) {
+        vent.drawPlume(r, this.time);
+      }
+
+      // Layer 2: Soft steam wisps
+      this.particles.drawSteam(ctx);
+
+      // Layer 3: Collectible prisms
+      for (const prism of this.prisms) {
+        prism.draw(r);
+      }
+
+      // Layer 4: Player Polariscope Lens (shown during active run or paused snapshot)
+      if (this.state !== STATES.MENU) {
+        this.player.draw(r, this.resonance / 100, this.time);
+      }
+
+      // Layer 5: Foreground vent nozzles (grounded on shelf)
+      for (const vent of this.vents) {
+        vent.drawNozzle(r);
+      }
+
+      // Layer 6: Sparks, shockwaves, floating combat/score text
+      this.particles.drawForeground(ctx);
+
+      // Layer 7: Bezel vignette & edge flash
+      r.drawBezelOverlay();
+
+      // Layer 8: HUD & state overlays
+      if (this.state === STATES.PLAYING || this.state === STATES.PAUSED || this.state === STATES.GAME_OVER) {
+        this._drawHUD();
+      }
+      this._drawUtilityButtons();
+
+      if (this.state === STATES.MENU) {
+        this._drawMenuOverlay();
+      } else if (this.state === STATES.PAUSED) {
+        this._drawPauseOverlay();
+      } else if (this.state === STATES.GAME_OVER) {
+        this._drawGameOverOverlay();
+      }
+
+      r.endFrame();
+    }
+
+    _drawHUD() {
+      const r = this.renderer;
+      const ctx = r.ctx;
+      const band = POLARITIES[this.player.polarity];
+
+      // Top-left: Score & Combo badge
+      r.drawRoundRect(20, 18, 224, 62, 12, "rgba(8, 20, 32, 0.72)", COLORS.panelBorder, 1.4);
+      ctx.save();
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = COLORS.textMuted;
+      ctx.font = "600 12px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText("SCORE", 36, 35);
+      ctx.fillStyle = COLORS.textPrimary;
+      ctx.font = "800 26px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText(Math.floor(this.score).toLocaleString(), 36, 61);
+
+      if (this.combo > 1) {
+        ctx.textAlign = "right";
+        ctx.fillStyle = COLORS.prismEdge;
+        ctx.font = "800 22px 'Segoe UI', system-ui, sans-serif";
+        ctx.fillText(`x${this.combo}`, 228, 49);
+
+        // Combo decay bar
+        const pct = Math.max(0, this.comboTimer / SCORING.comboTimeout);
+        ctx.fillStyle = "rgba(255, 255, 255, 0.14)";
+        ctx.fillRect(156, 66, 72, 4);
+        ctx.fillStyle = COLORS.prismEdge;
+        ctx.fillRect(156, 66, 72 * pct, 4);
+      }
+      ctx.restore();
+
+      // Top-center: Shields + Resonance meter + Active Polarity chip
+      r.drawRoundRect(WIDTH * 0.5 - 205, 18, 410, 56, 12, "rgba(8, 20, 32, 0.72)", COLORS.panelBorder, 1.4);
+
+      // Shields (left side of center bar)
+      ctx.save();
+      for (let i = 0; i < PLAYER.maxShields; i++) {
+        const sx = WIDTH * 0.5 - 178 + i * 28;
+        const sy = 46;
+        const alive = i < this.player.shields;
+        ctx.fillStyle = alive ? COLORS.prismEdge : "rgba(120, 155, 175, 0.2)";
+        ctx.strokeStyle = alive ? COLORS.prismCore : "rgba(150, 190, 210, 0.35)";
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy - 9);
+        ctx.lineTo(sx + 8, sy);
+        ctx.lineTo(sx, sy + 9);
+        ctx.lineTo(sx - 8, sy);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Resonance bar (center)
+      const barX = WIDTH * 0.5 - 78;
+      const barY = 48;
+      const barW = 148;
+      ctx.fillStyle = COLORS.textMuted;
+      ctx.font = "600 11px 'Segoe UI', system-ui, sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText("RESONANCE", barX, 37);
+      ctx.fillStyle = "rgba(255, 255, 255, 0.12)";
+      r.drawRoundRect(barX, barY, barW, 10, 5, "rgba(255, 255, 255, 0.12)", null);
+      if (this.resonance > 0) {
+        const fillW = Math.max(8, (barW * this.resonance) / 100);
+        r.drawRoundRect(
+          barX,
+          barY,
+          fillW,
+          10,
+          5,
+          this.resonance >= 80 ? COLORS.prismEdge : band.color,
+          null
+        );
+      }
+
+      // Polarity readout chip (right side of center bar)
+      const chipX = WIDTH * 0.5 + 88;
+      r.drawRoundRect(chipX, 29, 100, 34, 8, band.soft, band.color, 1.5);
+      ctx.fillStyle = band.core;
+      ctx.font = "700 13px 'Segoe UI', system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(`${band.name} ${band.angleLabel}`, chipX + 50, 46);
+      ctx.restore();
+
+      // Subtle bottom shelf control legend
+      ctx.save();
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = "rgba(180, 214, 232, 0.52)";
+      ctx.font = "600 13px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText(
+        "WASD / Arrows / Pointer: Move   •   Space / Click: Flip Polarity   •   P: Pause   •   M: Mute",
+        WIDTH * 0.5,
+        HEIGHT - 24
+      );
+      ctx.restore();
+    }
+
+    _drawUtilityButtons() {
+      const r = this.renderer;
+      const ctx = r.ctx;
+
+      // Mute button
+      const muteHovered = this._isHovered(this.uiButtons.mute);
+      r.drawRoundRect(
+        this.uiButtons.mute.x,
+        this.uiButtons.mute.y,
+        this.uiButtons.mute.w,
+        this.uiButtons.mute.h,
+        10,
+        muteHovered ? "rgba(28, 56, 78, 0.9)" : "rgba(8, 20, 32, 0.72)",
+        muteHovered ? POLARITIES[0].color : COLORS.panelBorder,
+        1.4
+      );
+      ctx.save();
+      ctx.translate(this.uiButtons.mute.x + 19, this.uiButtons.mute.y + 19);
+      ctx.fillStyle = this.audio.muted ? COLORS.danger : COLORS.textPrimary;
+      ctx.strokeStyle = this.audio.muted ? COLORS.danger : COLORS.textPrimary;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-7, -3);
+      ctx.lineTo(-3, -3);
+      ctx.lineTo(2, -7);
+      ctx.lineTo(2, 7);
+      ctx.lineTo(-3, 3);
+      ctx.lineTo(-7, 3);
+      ctx.closePath();
+      ctx.fill();
+      if (this.audio.muted) {
+        ctx.beginPath();
+        ctx.moveTo(5, -4);
+        ctx.lineTo(10, 4);
+        ctx.moveTo(10, -4);
+        ctx.lineTo(5, 4);
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.arc(3, 0, 5, -0.7, 0.7);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Pause button (visible in active/paused states)
+      if (this.state === STATES.PLAYING || this.state === STATES.PAUSED) {
+        const pauseHovered = this._isHovered(this.uiButtons.pause);
+        r.drawRoundRect(
+          this.uiButtons.pause.x,
+          this.uiButtons.pause.y,
+          this.uiButtons.pause.w,
+          this.uiButtons.pause.h,
+          10,
+          pauseHovered ? "rgba(28, 56, 78, 0.9)" : "rgba(8, 20, 32, 0.72)",
+          pauseHovered ? POLARITIES[0].color : COLORS.panelBorder,
+          1.4
+        );
+        ctx.save();
+        ctx.fillStyle = COLORS.textPrimary;
+        if (this.state === STATES.PAUSED) {
+          ctx.beginPath();
+          ctx.moveTo(this.uiButtons.pause.x + 15, this.uiButtons.pause.y + 11);
+          ctx.lineTo(this.uiButtons.pause.x + 28, this.uiButtons.pause.y + 19);
+          ctx.lineTo(this.uiButtons.pause.x + 15, this.uiButtons.pause.y + 27);
+          ctx.closePath();
+          ctx.fill();
+        } else {
+          ctx.fillRect(this.uiButtons.pause.x + 13, this.uiButtons.pause.y + 12, 4, 14);
+          ctx.fillRect(this.uiButtons.pause.x + 21, this.uiButtons.pause.y + 12, 4, 14);
+        }
+        ctx.restore();
+      }
+    }
+
+    _drawMenuOverlay() {
+      const r = this.renderer;
+      const ctx = r.ctx;
+
+      // Soft scrim so title remains razor-sharp over live ambient geysers
+      ctx.save();
+      ctx.fillStyle = "rgba(6, 15, 24, 0.48)";
+      ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+      // Decorative dual-polarity lens emblem above the title
+      const cx = WIDTH * 0.5;
+      const emblemY = 178;
+      r.drawGlowCircle(cx - 26, emblemY, 64, POLARITIES[0].glow);
+      r.drawGlowCircle(cx + 26, emblemY, 64, POLARITIES[1].glow);
+      ctx.strokeStyle = POLARITIES[0].color;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(cx - 18, emblemY, 26, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = POLARITIES[1].color;
+      ctx.beginPath();
+      ctx.arc(cx + 18, emblemY, 26, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Title
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = COLORS.textPrimary;
+      ctx.font = "800 58px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText(TITLE, cx, 268);
+
+      ctx.fillStyle = COLORS.textMuted;
+      ctx.font = "500 20px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText(
+        "Match your lens polarity to refract geyser plumes. Dodge opposite waves.",
+        cx,
+        322
+      );
+
+      // Compact polarity key card
+      r.drawRoundRect(cx - 260, 360, 520, 74, 14, COLORS.panelBg, COLORS.panelBorder, 1.5);
+      // Cyan indicator
+      ctx.fillStyle = POLARITIES[0].color;
+      ctx.font = "700 15px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText("CYAN 0°   ═", cx - 150, 386);
+      // Amber indicator
+      ctx.fillStyle = POLARITIES[1].color;
+      ctx.fillText("AMBER 90°   ║", cx, 386);
+      // Prism indicator
+      ctx.fillStyle = COLORS.prismEdge;
+      ctx.fillText("PRISMS   ◆", cx + 150, 386);
+
+      ctx.fillStyle = COLORS.textMuted;
+      ctx.font = "500 13px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText("WASD / Arrows / Mouse to Move   •   Space / Click to Flip Polarity", cx, 415);
+
+      // High score pill
+      if (this.bestScore > 0) {
+        ctx.fillStyle = COLORS.prismEdge;
+        ctx.font = "700 15px 'Segoe UI', system-ui, sans-serif";
+        ctx.fillText(`BEST SCORE: ${this.bestScore.toLocaleString()}`, cx, 558);
+      }
+
+      ctx.restore();
+
+      r.drawButton(this.uiButtons.play, "PLAY  (ENTER)", POLARITIES[0].color, this._isHovered(this.uiButtons.play));
+    }
+
+    _drawPauseOverlay() {
+      const r = this.renderer;
+      const ctx = r.ctx;
+      const cx = WIDTH * 0.5;
+
+      ctx.save();
+      ctx.fillStyle = "rgba(4, 12, 20, 0.58)";
+      ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+      r.drawRoundRect(cx - 190, 232, 380, 260, 18, COLORS.panelBg, COLORS.panelBorder, 1.8);
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = COLORS.textPrimary;
+      ctx.font = "800 38px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText("PAUSED", cx, 286);
+      ctx.restore();
+
+      r.drawButton(
+        this.uiButtons.resume,
+        "RESUME",
+        POLARITIES[0].color,
+        this._isHovered(this.uiButtons.resume)
+      );
+      r.drawButton(
+        this.uiButtons.restartPause,
+        "RESTART",
+        POLARITIES[1].color,
+        this._isHovered(this.uiButtons.restartPause)
+      );
+    }
+
+    _drawGameOverOverlay() {
+      const r = this.renderer;
+      const ctx = r.ctx;
+      const cx = WIDTH * 0.5;
+
+      ctx.save();
+      ctx.fillStyle = "rgba(4, 12, 20, 0.66)";
+      ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+      r.drawRoundRect(cx - 250, 168, 500, 418, 18, COLORS.panelBg, COLORS.panelBorder, 1.8);
+
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = COLORS.danger;
+      ctx.font = "800 40px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText("OPTICS SHATTERED", cx, 224);
+
+      ctx.fillStyle = COLORS.textMuted;
+      ctx.font = "600 13px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText("FINAL SCORE", cx, 276);
+
+      ctx.fillStyle = COLORS.textPrimary;
+      ctx.font = "800 52px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText(Math.floor(this.score).toLocaleString(), cx, 322);
+
+      // Summary stats grid
+      const stats = [
+        ["BEST", this.bestScore.toLocaleString()],
+        ["MAX COMBO", `x${this.maxCombo}`],
+        ["TIME", `${this.elapsedRun.toFixed(1)}s`],
+        ["PRISMS", String(this.prismCount)],
+      ];
+      for (let i = 0; i < stats.length; i++) {
+        const col = i % 2;
+        const row = Math.floor(i / 2);
+        const sx = cx - 108 + col * 216;
+        const sy = 392 + row * 56;
+        ctx.fillStyle = COLORS.textMuted;
+        ctx.font = "600 12px 'Segoe UI', system-ui, sans-serif";
+        ctx.fillText(stats[i][0], sx, sy - 11);
+        ctx.fillStyle = COLORS.textPrimary;
+        ctx.font = "700 22px 'Segoe UI', system-ui, sans-serif";
+        ctx.fillText(stats[i][1], sx, sy + 12);
+      }
+
+      ctx.restore();
+
+      r.drawButton(
+        this.uiButtons.retry,
+        "PLAY AGAIN",
+        POLARITIES[0].color,
+        this._isHovered(this.uiButtons.retry)
+      );
+    }
+  }
+
+  App.Game = Game;
+})(window);
