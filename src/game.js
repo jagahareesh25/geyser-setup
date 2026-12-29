@@ -886,7 +886,7 @@
       ctx.fillStyle = "rgba(210, 236, 245, 0.72)";
       ctx.font = "600 11px 'Segoe UI', system-ui, sans-serif";
       ctx.fillText(
-        "MOVE A/D  •  JUMP W  •  FILTERS Q/E + J/L  •  FLIP SPACE  •  VENT F",
+        "MOVE A/D OR MOUSE  •  JUMP W  •  FILTERS Q/E + J/L OR WHEEL  •  FLIP SPACE/CLICK  •  VENT F",
         WIDTH * 0.5,
         HEIGHT - 20
       );
@@ -1159,7 +1159,7 @@
 
       ctx.fillStyle = COLORS.textMuted;
       ctx.font = "500 13px 'Segoe UI', system-ui, sans-serif";
-      ctx.fillText("A / D  or  ← / → : Move Left / Right   •   Space / Click: Flip Polarity", cx, 347);
+      ctx.fillText("A / D or mouse: Move   •   Space / Click: Flip   •   Wheel: Rotate analyzer", cx, 347);
 
       // High score pill (placed above the standing explorer so silhouette stays clear)
       if (this.bestScore > 0) {

@@ -152,7 +152,7 @@
       // Adapts acceleration, braking, and sliding to the room's frictionState ("high" vs "zero")
       const frictionState = map ? map.getFrictionState(this) : "high";
       const isZeroFriction = frictionState === "zero";
-      const moveX = input.getMoveX();
+      const moveX = input.getMoveX(this.x, this.vx);
 
       if (moveX !== 0) {
         const reversing = this.vx !== 0 && Math.sign(moveX) !== Math.sign(this.vx);

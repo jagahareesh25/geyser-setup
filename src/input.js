@@ -148,14 +148,20 @@
     _onPointerDown(event) {
       this.audio.unlock();
       const world = this._updatePointerCoords(event);
+      this.controlMode = this._isGameplayPointer(world) ? "pointer" : "keyboard";
       this.pointer.down = true;
       this.pointer.moved = false;
       this.pointerClicks.push({ x: world.x, y: world.y, button: event.button });
     }
 
     _onPointerMove(event) {
-      this._updatePointerCoords(event);
+      const world = this._updatePointerCoords(event);
       this.pointer.moved = true;
+      this.controlMode = this._isGameplayPointer(world) ? "pointer" : "keyboard";
+    }
+
+    _isGameplayPointer(world) {
+      return world.y >= 260 && world.y <= App.CONFIG.HEIGHT - 40;
     }
 
     _onPointerUp() {
@@ -172,11 +178,21 @@
       event.preventDefault();
     }
 
-    getMoveX() {
-      let x = 0;
-      if (this.keys.has("KeyA") || this.keys.has("ArrowLeft")) x -= 1;
-      if (this.keys.has("KeyD") || this.keys.has("ArrowRight")) x += 1;
-      return x;
+    getMoveX(playerX, playerVx = 0) {
+      const left = this.keys.has("KeyA") || this.keys.has("ArrowLeft");
+      const right = this.keys.has("KeyD") || this.keys.has("ArrowRight");
+      if (left || right) return (right ? 1 : 0) - (left ? 1 : 0);
+      if (this.controlMode !== "pointer" || !this.pointer.active || !Number.isFinite(playerX)) {
+        return 0;
+      }
+
+      const distance = this.pointer.x - playerX;
+      const stoppingDistance = 24 + Math.min(80, (playerVx * playerVx) / 2000);
+      if (Math.abs(distance) <= stoppingDistance && Math.abs(playerVx) > 22) {
+        return -Math.sign(playerVx);
+      }
+      if (Math.abs(distance) <= 24) return 0;
+      return Math.sign(distance);
     }
 
     isDropHeld() {
@@ -203,8 +219,8 @@
       return d;
     }
 
-    getMoveAxis() {
-      let x = this.getMoveX();
+    getMoveAxis(playerX, playerVx = 0) {
+      let x = this.getMoveX(playerX, playerVx);
       let y = 0;
       if (this.keys.has("KeyW") || this.keys.has("ArrowUp")) y -= 1;
       if (this.keys.has("KeyS") || this.keys.has("ArrowDown")) y += 1;
