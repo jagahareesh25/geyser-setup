@@ -33,6 +33,7 @@
       this.audio = new App.AudioSystem();
       this.input = new App.InputManager(canvas, this.renderer, this.audio);
 
+      this.map = new App.GameMap();
       this.player = new App.PlayerLens();
       this.particles = new App.ParticleSystem();
       this.vents = this._createVents();
@@ -78,14 +79,19 @@
     }
 
     _createVents() {
-      const vents = [];
-      const span = WIDTH - 260;
-      const startX = 130;
-      for (let i = 0; i < VENTS.count; i++) {
-        const x = startX + (span * i) / (VENTS.count - 1);
-        vents.push(new App.GeyserVent(i, x));
-      }
-      return vents;
+      const ventXs = this.map ? this.map.getRoom().ventXs : [160, 390, 640, 890, 1120];
+      return ventXs.map((x, i) => new App.GeyserVent(i, x));
+    }
+
+    _enterRoom(roomId, spawnX) {
+      this.map.setRoom(roomId);
+      this.vents = this._createVents();
+      this.prisms.length = 0;
+      this.particles.reset();
+      this.player.x = spawnX;
+      this.player.vx = 0;
+      this.renderer.addFlash(this.map.getRoom().accent, 0.22);
+      this._spawnPrism();
     }
 
     _loadBestScore() {
@@ -138,10 +144,11 @@
       this.refractTicks = 0;
       this.burstCount = 0;
 
+      this.map.reset();
+      this.vents = this._createVents();
       this.player.reset();
       this.particles.reset();
       this.prisms.length = 0;
-      for (const vent of this.vents) vent.reset();
 
       this.ventSpawnTimer = 0.7;
       this.prismSpawnTimer = 1.4;
@@ -268,8 +275,16 @@
       }
 
       this.elapsedRun += dt;
-      this.player.update(dt, this.input, this.particles);
+      this.map.update(dt);
+      this.player.update(dt, this.input, this.particles, this.map);
       this.particles.update(dt);
+
+      // Room portal transition
+      const portal = this.map.checkPortals(this.player);
+      if (portal) {
+        this._enterRoom(portal.targetRoom, portal.spawnX);
+        return;
+      }
 
       // Combo decay timer
       if (this.combo > 1) {
@@ -342,9 +357,9 @@
 
       const idleVents = this.vents.filter((v) => v.state === "idle");
       if (idleVents.length > 0) {
-        // Occasionally fire 2 vents as intensity rises (never all 5 at once)
-        const maxSimultaneous = diff > 0.55 ? 3 : 2;
-        const activeCount = VENTS.count - idleVents.length;
+        // Occasionally fire 2 vents as intensity rises (never all at once)
+        const maxSimultaneous = Math.min(this.vents.length, diff > 0.55 ? 3 : 2);
+        const activeCount = this.vents.length - idleVents.length;
         const canLaunch = Math.max(0, maxSimultaneous - activeCount);
 
         if (canLaunch > 0) {
@@ -367,11 +382,8 @@
     }
 
     _spawnPrism() {
-      const marginX = PLAY_MARGIN_X + 36;
-      const x = marginX + Math.random() * (WIDTH - marginX * 2);
-      // Spawn at reachable explorer chest-to-head height along the geothermal terrace
-      const y = App.CONFIG.GROUND_WALK_Y - 38 - Math.random() * 24;
-      this.prisms.push(new App.OpticalPrism(x, y));
+      const pt = this.map.getRandomLanePoint();
+      this.prisms.push(new App.OpticalPrism(pt.x, pt.y));
     }
 
     _updatePrisms(dt) {
@@ -561,6 +573,9 @@
         vent.drawNozzle(r);
       }
 
+      // Layer 3b: Platform lanes, transparent optical-glass bridges, and room portals
+      this.map.draw(r, this.time);
+
       // Layer 4: Collectible prisms floating along the explorer path
       for (const prism of this.prisms) {
         prism.draw(r);
@@ -689,10 +704,29 @@
       ctx.fillStyle = "rgba(210, 236, 245, 0.72)";
       ctx.font = "600 13px 'Segoe UI', system-ui, sans-serif";
       ctx.fillText(
-        "A / D  or  ← / → : Move Left / Right   •   Space / Click: Flip Polarity   •   P: Pause   •   M: Mute",
+        "A / D or ← / → : Move   •   W / ↑ : Jump   •   S / ↓ : Drop   •   Space / Click : Flip Polarity   •   P : Pause",
         WIDTH * 0.5,
         HEIGHT - 24
       );
+
+      // Current room indicator badge & transition banner
+      const room = this.map.getRoom();
+      ctx.textAlign = "left";
+      ctx.fillStyle = room.accent;
+      ctx.font = "700 12px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText(`ROOM: ${room.name}`, 24, 96);
+
+      if (this.map.roomBannerTimer > 0) {
+        const alpha = Math.min(1, this.map.roomBannerTimer * 1.4);
+        ctx.globalAlpha = alpha;
+        ctx.textAlign = "center";
+        ctx.fillStyle = COLORS.textPrimary;
+        ctx.font = "800 26px 'Segoe UI', system-ui, sans-serif";
+        ctx.fillText(room.name, WIDTH * 0.5, 134);
+        ctx.fillStyle = room.accent;
+        ctx.font = "600 14px 'Segoe UI', system-ui, sans-serif";
+        ctx.fillText(room.subtitle, WIDTH * 0.5, 160);
+      }
       ctx.restore();
     }
 

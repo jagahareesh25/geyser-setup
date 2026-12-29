@@ -43,7 +43,9 @@
       this.invulnTimer = 0;
       this.refractGlow = 0;
 
-      // Animation state
+      // Animation & platformer state
+      this.grounded = true;
+      this.coyoteTimer = 0;
       this.facing = 1; // 1 = right, -1 = left
       this.facingScale = 1;
       this.walkPhase = 0;
@@ -124,16 +126,26 @@
       this.facingScale += (this.facing - this.facingScale) * Math.min(1, dt * 16);
     }
 
-    update(dt, input, particles) {
+    update(dt, input, particles, map) {
       this.idleTime += dt;
       this.pulsePhase += dt * 4.2;
       if (this.flipCooldown > 0) this.flipCooldown = Math.max(0, this.flipCooldown - dt);
       if (this.invulnTimer > 0) this.invulnTimer = Math.max(0, this.invulnTimer - dt);
+      if (this.coyoteTimer > 0) this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
       this.refractGlow = Math.max(0, this.refractGlow - dt * 3.8);
 
       // Smooth polarizer reticle rotation
       const targetAngle = POLARITIES[this.polarity].angleRad;
       this.displayAngle += (targetAngle - this.displayAngle) * Math.min(1, dt * 18);
+
+      // Jump between separate lanes & transparent bridges
+      if (input.consumeAction("jump") && (this.grounded || this.coyoteTimer > 0)) {
+        this.vy = PLAYER.jumpVel;
+        this.grounded = false;
+        this.coyoteTimer = 0;
+        this.squashX = 0.86;
+        this.squashY = 1.16;
+      }
 
       // Horizontal keyboard movement (ArrowLeft/A and ArrowRight/D)
       const moveX = input.getMoveX();
@@ -158,6 +170,22 @@
       }
 
       this.x += this.vx * dt;
+
+      // Vertical gravity & platform/bridge collision
+      const prevFeetY = this.feetY;
+      this.vy += PLAYER.gravity * dt;
+      this.feetY += this.vy * dt;
+
+      if (map) {
+        map.resolveCollisions(this, prevFeetY, input.isDropHeld());
+      }
+      // Safety floor clamp
+      if (this.feetY > GROUND_WALK_Y) {
+        this.feetY = GROUND_WALK_Y;
+        this.vy = 0;
+        this.grounded = true;
+        this.coyoteTimer = PLAYER.coyoteTime;
+      }
 
       // Clamp cleanly within the geothermal terrace bounds
       if (this.x < PLAY_MARGIN_X) {

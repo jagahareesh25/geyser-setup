@@ -99,6 +99,9 @@
       if (code === "Space" || code === "KeyZ" || code === "KeyX" || code === "ShiftLeft" || code === "ShiftRight") {
         this.pendingActions.add("flip");
       }
+      if (code === "KeyW" || code === "ArrowUp") {
+        this.pendingActions.add("jump");
+      }
       if (code === "Enter" || code === "Space") {
         this.pendingActions.add("confirm");
       }
@@ -162,6 +165,10 @@
       if (this.keys.has("KeyA") || this.keys.has("ArrowLeft")) x -= 1;
       if (this.keys.has("KeyD") || this.keys.has("ArrowRight")) x += 1;
       return x;
+    }
+
+    isDropHeld() {
+      return this.keys.has("KeyS") || this.keys.has("ArrowDown");
     }
 
     getMoveAxis() {
