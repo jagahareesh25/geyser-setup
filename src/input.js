@@ -16,6 +16,7 @@
       this.keys = new Set();
       this.pendingActions = new Set();
       this.pointerClicks = [];
+      this.wheelDelta = 0;
 
       this.pointer = {
         active: false,
@@ -36,6 +37,7 @@
       this._onPointerUp = this._onPointerUp.bind(this);
       this._onPointerLeave = this._onPointerLeave.bind(this);
       this._onContextMenu = this._onContextMenu.bind(this);
+      this._onWheel = this._onWheel.bind(this);
 
       this.attach();
     }
@@ -50,6 +52,7 @@
       global.addEventListener("pointerup", this._onPointerUp);
       this.canvas.addEventListener("pointerleave", this._onPointerLeave);
       this.canvas.addEventListener("contextmenu", this._onContextMenu);
+      this.canvas.addEventListener("wheel", this._onWheel, { passive: false });
     }
 
     detach() {
@@ -62,6 +65,12 @@
       global.removeEventListener("pointerup", this._onPointerUp);
       this.canvas.removeEventListener("pointerleave", this._onPointerLeave);
       this.canvas.removeEventListener("contextmenu", this._onContextMenu);
+      this.canvas.removeEventListener("wheel", this._onWheel);
+    }
+
+    _onWheel(event) {
+      event.preventDefault();
+      this.wheelDelta += event.deltaY;
     }
 
     _onKeyDown(event) {
@@ -169,6 +178,26 @@
 
     isDropHeld() {
       return this.keys.has("KeyS") || this.keys.has("ArrowDown");
+    }
+
+    getFilter1Rotate() {
+      let dir = 0;
+      if (this.keys.has("KeyQ")) dir -= 1;
+      if (this.keys.has("KeyE")) dir += 1;
+      return dir;
+    }
+
+    getFilter2Rotate() {
+      let dir = 0;
+      if (this.keys.has("KeyJ")) dir -= 1;
+      if (this.keys.has("KeyL")) dir += 1;
+      return dir;
+    }
+
+    consumeWheel() {
+      const d = this.wheelDelta;
+      this.wheelDelta = 0;
+      return d;
     }
 
     getMoveAxis() {

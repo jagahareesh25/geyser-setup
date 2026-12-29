@@ -34,6 +34,7 @@
       this.input = new App.InputManager(canvas, this.renderer, this.audio);
 
       this.map = new App.GameMap();
+      this.polariscope = new App.PolariscopeMachine();
       this.player = new App.PlayerLens();
       this.particles = new App.ParticleSystem();
       this.vents = this._createVents();
@@ -145,6 +146,7 @@
       this.burstCount = 0;
 
       this.map.reset();
+      this.polariscope.reset();
       this.vents = this._createVents();
       this.player.reset();
       this.particles.reset();
@@ -276,6 +278,7 @@
 
       this.elapsedRun += dt;
       this.map.update(dt);
+      this.polariscope.update(dt, this.input, this.vents);
       this.player.update(dt, this.input, this.particles, this.map);
       this.particles.update(dt);
 
@@ -576,6 +579,9 @@
       // Layer 3b: Platform lanes, transparent optical-glass bridges, and room portals
       this.map.draw(r, this.time);
 
+      // Layer 3c: Vent Steam Polariscope Machine with two rotatable cross filters
+      this.polariscope.draw(r, this.time);
+
       // Layer 4: Collectible prisms floating along the explorer path
       for (const prism of this.prisms) {
         prism.draw(r);
@@ -709,12 +715,19 @@
         HEIGHT - 24
       );
 
-      // Current room indicator badge & transition banner
+      // Current room & two-filter polariscope readout
       const room = this.map.getRoom();
       ctx.textAlign = "left";
       ctx.fillStyle = room.accent;
       ctx.font = "700 12px 'Segoe UI', system-ui, sans-serif";
       ctx.fillText(`ROOM: ${room.name}`, 24, 96);
+
+      ctx.fillStyle = COLORS.textMuted;
+      ctx.fillText(
+        `FILTERS  F1(Q/E): ${Math.round(this.polariscope.filter1Deg)}°  |  F2(J/L): ${Math.round(this.polariscope.filter2Deg)}°`,
+        24,
+        114
+      );
 
       if (this.map.roomBannerTimer > 0) {
         const alpha = Math.min(1, this.map.roomBannerTimer * 1.4);
