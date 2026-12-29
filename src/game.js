@@ -39,6 +39,8 @@
       this.particles = new App.ParticleSystem();
       this.vents = this._createVents();
       this.prisms = [];
+      this.hazards = [];
+      this.hazardSpawnTimer = 4.5;
 
       this.state = STATES.MENU;
       this.time = 0;
@@ -90,6 +92,8 @@
       this.map.setRoom(roomId);
       this.vents = this._createVents();
       this.prisms.length = 0;
+      this.hazards.length = 0;
+      this.hazardSpawnTimer = 4.5;
       this.particles.reset();
       this.player.x = spawnX;
       this.player.vx = 0;
@@ -153,6 +157,8 @@
       this.player.reset();
       this.particles.reset();
       this.prisms.length = 0;
+      this.hazards.length = 0;
+      this.hazardSpawnTimer = 4.5;
 
       this.ventSpawnTimer = 0.7;
       this.prismSpawnTimer = 1.4;
@@ -287,6 +293,9 @@
       this.map.update(dt);
       this.polariscope.update(dt, this.input, this.vents);
       this.player.update(dt, this.input, this.particles, this.map);
+      for (const h of this.hazards) {
+        h.blockPlayer(this.player);
+      }
       this.particles.update(dt);
 
       // Room portal transition
@@ -309,6 +318,7 @@
       this._updatePressureCycle(dt);
       this._updateVentDirector(dt);
       this._updatePrisms(dt);
+      this._updateHazards(dt);
 
       // Update vents and evaluate plume interactions
       let isRefracting = false;
@@ -385,6 +395,30 @@
     _getDifficulty() {
       // Smoothly ramps from 0.0 to 1.0 over ~90 seconds
       return Math.min(1, this.elapsedRun / 90);
+    }
+
+    _updateHazards(dt) {
+      this.hazardSpawnTimer -= dt;
+      if (this.hazardSpawnTimer <= 0 && this.hazards.length < 2) {
+        const type = Math.random() < 0.5 ? "steam_burst" : "blocked_path";
+        const x = 220 + Math.random() * (WIDTH - 480);
+        const y = type === "steam_burst" ? App.CONFIG.GROUND_WALK_Y - 56 : App.CONFIG.GROUND_WALK_Y - 82;
+        const w = type === "steam_burst" ? 180 : 44;
+        const h = type === "steam_burst" ? 48 : 82;
+        this.hazards.push(new App.EnvironmentalHazard(type, x, y, w, h));
+        this.hazardSpawnTimer = this.pressurePhase === "SURGE" ? 3.2 : 5.5;
+      }
+
+      for (let i = this.hazards.length - 1; i >= 0; i--) {
+        const hz = this.hazards[i];
+        hz.update(dt, this.particles);
+        if (hz.type === "steam_burst" && hz.intersectsPlayer(this.player) && this.player.invulnTimer <= 0) {
+          this._applyDamage({ x: hz.x + hz.w * 0.5 });
+        }
+        if (hz.isDone()) {
+          this.hazards.splice(i, 1);
+        }
+      }
     }
 
     _updatePressureCycle(dt) {
@@ -649,9 +683,12 @@
       // Layer 3c: Vent Steam Polariscope Machine with two rotatable cross filters
       this.polariscope.draw(r, this.time);
 
-      // Layer 4: Collectible prisms floating along the explorer path
+      // Layer 4: Collectible prisms & environmental hazards
       for (const prism of this.prisms) {
         prism.draw(r);
+      }
+      for (const hz of this.hazards) {
+        hz.draw(r, this.time);
       }
 
       // Layer 5: Animated Polariscope Explorer walking along the terrace

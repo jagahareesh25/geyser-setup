@@ -1169,8 +1169,137 @@
     }
   }
 
+  /**
+   * Environmental Hazard:
+   * - "steam_burst": horizontal high-pressure steam jet that damages on contact
+   * - "blocked_path": temporary crystal-steam barrier that blocks horizontal passage
+   * Both telegraph with clear visual warnings before activating.
+   */
+  class EnvironmentalHazard {
+    constructor(type, x, y, w, h) {
+      this.type = type; // "steam_burst" | "blocked_path"
+      this.x = x;
+      this.y = y;
+      this.w = w;
+      this.h = h;
+      this.state = "warning"; // "warning" -> "active" -> "done"
+      this.timer = 0;
+      this.warningDuration = type === "steam_burst" ? 1.6 : 1.8;
+      this.activeDuration = type === "steam_burst" ? 1.4 : 3.5;
+    }
+
+    isDone() {
+      return this.state === "done";
+    }
+
+    update(dt, particles) {
+      this.timer += dt;
+      if (this.state === "warning") {
+        if (this.timer >= this.warningDuration) {
+          this.state = "active";
+          this.timer = 0;
+        }
+        return;
+      }
+      if (this.state === "active") {
+        if (particles && Math.random() < dt * 18) {
+          particles.spawnSteam(
+            this.x + Math.random() * this.w,
+            this.y + Math.random() * this.h,
+            this.type === "steam_burst" ? "rgba(255, 160, 120, 0.42)" : "rgba(255, 92, 119, 0.35)",
+            1.2
+          );
+        }
+        if (this.timer >= this.activeDuration) {
+          this.state = "done";
+        }
+      }
+    }
+
+    intersectsPlayer(player) {
+      if (this.state !== "active") return false;
+      const px1 = player.x - player.radius * 0.7;
+      const px2 = player.x + player.radius * 0.7;
+      const py1 = player.y - player.radius;
+      const py2 = player.feetY;
+      return px2 > this.x && px1 < this.x + this.w && py2 > this.y && py1 < this.y + this.h;
+    }
+
+    blockPlayer(player) {
+      if (this.type !== "blocked_path" || this.state !== "active") return;
+      if (player.feetY <= this.y || player.y - player.radius >= this.y + this.h) return;
+      const half = player.radius * 0.75;
+      const center = this.x + this.w * 0.5;
+      if (player.x + half > this.x && player.x - half < this.x + this.w) {
+        if (player.x < center) {
+          player.x = this.x - half;
+          player.vx = Math.min(0, player.vx);
+        } else {
+          player.x = this.x + this.w + half;
+          player.vx = Math.max(0, player.vx);
+        }
+      }
+    }
+
+    draw(renderer, time) {
+      const ctx = renderer.ctx;
+      ctx.save();
+      if (this.state === "warning") {
+        const pulse = 0.45 + 0.55 * Math.sin(time * 16);
+        const progress = Math.min(1, this.timer / this.warningDuration);
+        ctx.globalAlpha = 0.25 + pulse * 0.35;
+        ctx.fillStyle = "rgba(255, 92, 119, 0.22)";
+        ctx.fillRect(this.x, this.y, this.w, this.h);
+
+        ctx.strokeStyle = COLORS.danger;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([8, 6]);
+        ctx.strokeRect(this.x, this.y, this.w, this.h);
+        ctx.setLineDash([]);
+
+        ctx.globalAlpha = 0.9;
+        ctx.fillStyle = COLORS.danger;
+        ctx.font = "800 12px 'Segoe UI', system-ui, sans-serif";
+        ctx.textAlign = "center";
+        const label = this.type === "steam_burst" ? "⚠ STEAM BURST" : "⚠ PATH BLOCKING";
+        ctx.fillText(`${label} (${(this.warningDuration - this.timer).toFixed(1)}s)`, this.x + this.w * 0.5, this.y - 10);
+
+        // Progress bar
+        ctx.fillStyle = COLORS.danger;
+        ctx.fillRect(this.x, this.y + this.h - 4, this.w * progress, 4);
+      } else if (this.state === "active") {
+        if (this.type === "steam_burst") {
+          const grad = ctx.createLinearGradient(this.x, this.y, this.x + this.w, this.y);
+          grad.addColorStop(0, "rgba(255, 130, 80, 0.15)");
+          grad.addColorStop(0.5, "rgba(255, 220, 190, 0.72)");
+          grad.addColorStop(1, "rgba(255, 130, 80, 0.15)");
+          ctx.fillStyle = grad;
+          ctx.fillRect(this.x, this.y, this.w, this.h);
+        } else {
+          // Temporary crystal-steam barrier
+          renderer.drawRoundRect(
+            this.x,
+            this.y,
+            this.w,
+            this.h,
+            6,
+            "rgba(255, 92, 119, 0.38)",
+            COLORS.danger,
+            2.2
+          );
+          ctx.fillStyle = COLORS.textPrimary;
+          ctx.font = "700 11px 'Segoe UI', system-ui, sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText("BLOCKED", this.x + this.w * 0.5, this.y + this.h * 0.5 + 4);
+        }
+      }
+      ctx.restore();
+    }
+  }
+
   App.PlayerLens = PlayerLens;
   App.GeyserVent = GeyserVent;
   App.OpticalPrism = OpticalPrism;
   App.ParticleSystem = ParticleSystem;
+  App.EnvironmentalHazard = EnvironmentalHazard;
 })(window);
