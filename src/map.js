@@ -11,6 +11,25 @@
    * - Interconnected rooms with glowing archway portals
    */
   const ROOMS = {
+    starter: {
+      id: "starter",
+      name: "TRAINING TERRACE",
+      subtitle: "Guided Starter Level • Calm Geysers",
+      frictionState: "high",
+      accent: POLARITIES[0].color,
+      ventXs: [220, 1060],
+      platforms: [
+        // Simple lower terrace
+        { x: 60, y: GROUND_WALK_Y, w: 1160, h: 20, type: "rock", lane: "lower" },
+        // Simple mid-lane bridges: left = safe, right = unstable
+        { x: 240, y: 475, w: 300, h: 12, type: "glass_bridge", lane: "mid", safe: true },
+        { x: 740, y: 475, w: 300, h: 12, type: "glass_bridge", lane: "mid", safe: false },
+      ],
+      portals: [
+        { x: WIDTH - 110, y: GROUND_WALK_Y - 76, w: 46, h: 76, targetRoom: "basin", spawnX: 140, label: "SINTER BASIN →" },
+      ],
+    },
+
     basin: {
       id: "basin",
       name: "SUNLIT SINTER BASIN",
@@ -84,12 +103,12 @@
 
   class GameMap {
     constructor() {
-      this.currentRoomId = "basin";
+      this.currentRoomId = "starter";
       this.roomBannerTimer = 2.4;
     }
 
     getRoom() {
-      return ROOMS[this.currentRoomId] || ROOMS.basin;
+      return ROOMS[this.currentRoomId] || ROOMS.starter;
     }
 
     getFrictionState() {
@@ -104,7 +123,7 @@
     }
 
     reset() {
-      this.setRoom("basin");
+      this.setRoom("starter");
     }
 
     update(dt) {

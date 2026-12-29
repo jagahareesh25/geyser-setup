@@ -69,6 +69,7 @@
       this.ambientTimer = 0.9;
       this.pressurePhase = "CALM"; // "CALM" | "WARNING" | "SURGE"
       this.pressureTimer = 8.0;
+      this.starterStep = 0; // 0: align filters, 1: jump on safe bridge, 2: enter basin
 
       // Interactive UI button hitboxes (virtual world coords)
       this.uiButtons = {
@@ -164,6 +165,7 @@
       this.prismSpawnTimer = 1.4;
       this.pressurePhase = "CALM";
       this.pressureTimer = 8.0;
+      this.starterStep = 0;
       this._spawnPrism();
     }
 
@@ -314,11 +316,21 @@
         }
       }
 
-      // Update timed geyser pressure cycle & wave directors
-      this._updatePressureCycle(dt);
-      this._updateVentDirector(dt);
+      // Guided starter level: calm geysers, no random hazards, progressive tutorial
+      if (this.map.currentRoomId === "starter") {
+        this.pressurePhase = "CALM";
+        if (this.starterStep === 0 && this.polariscope.getStressVisibility() >= 0.78) {
+          this.starterStep = 1;
+        } else if (this.starterStep === 1 && this.player.grounded && this.player.feetY < 520) {
+          this.starterStep = 2;
+        }
+      } else {
+        // Update timed geyser pressure cycle, wave directors & hazards
+        this._updatePressureCycle(dt);
+        this._updateVentDirector(dt);
+        this._updateHazards(dt);
+      }
       this._updatePrisms(dt);
-      this._updateHazards(dt);
 
       // Update vents and evaluate plume interactions
       let isRefracting = false;
@@ -860,6 +872,21 @@
         ctx.fillStyle = POLARITIES[0].color;
         ctx.font = "600 12px 'Segoe UI', system-ui, sans-serif";
         ctx.fillText(`PRESSURE: CALM (${this.pressureTimer.toFixed(0)}s)`, 24, 134);
+      }
+
+      // Guided starter level prompt banner
+      if (this.map.currentRoomId === "starter") {
+        const prompts = [
+          "STEP 1: Rotate Polariscope filters (Q/E or J/L) toward 90° to reveal safe bridges",
+          "STEP 2: Jump (W / ↑) onto the glowing Cyan-Gold safe bridge!",
+          "GREAT! Walk right through the archway → to enter Sunlit Sinter Basin",
+        ];
+        ctx.save();
+        ctx.textAlign = "center";
+        ctx.fillStyle = COLORS.prismEdge;
+        ctx.font = "700 15px 'Segoe UI', system-ui, sans-serif";
+        ctx.fillText(prompts[this.starterStep], WIDTH * 0.5, 192);
+        ctx.restore();
       }
 
       if (this.map.roomBannerTimer > 0) {
