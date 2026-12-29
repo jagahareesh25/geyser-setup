@@ -126,7 +126,7 @@
       this.facingScale += (this.facing - this.facingScale) * Math.min(1, dt * 16);
     }
 
-    update(dt, input, particles, map) {
+    update(dt, input, particles, map, stressTargetAlignments = {}) {
       this.idleTime += dt;
       this.pulsePhase += dt * 4.2;
       if (this.flipCooldown > 0) this.flipCooldown = Math.max(0, this.flipCooldown - dt);
@@ -184,7 +184,7 @@
       this.feetY += this.vy * dt;
 
       if (map) {
-        map.resolveCollisions(this, prevFeetY, input.isDropHeld());
+        map.resolveCollisions(this, prevFeetY, input.isDropHeld(), stressTargetAlignments);
       }
       // Safety floor clamp
       if (this.feetY > GROUND_WALK_Y) {

@@ -34,7 +34,7 @@
     basin: {
       id: "basin",
       name: "SUNLIT SINTER BASIN",
-      subtitle: "Central Geothermal Valley • High Friction",
+      subtitle: "Split-Tier Caldera • Twin Stress Alignments",
       frictionState: "high",
       accent: POLARITIES[0].color,
       ventXs: [150, 360, 570, 780, 990, 1140],
@@ -166,7 +166,7 @@
      * Resolves one-way platform & transparent bridge landing for the player.
      * Supports dropping through mid/upper lanes when dropHeld is true.
      */
-    resolveCollisions(player, prevFeetY, dropHeld) {
+    resolveCollisions(player, prevFeetY, dropHeld, stressTargetAlignments = {}) {
       const room = this.getRoom();
       player.grounded = false;
 
@@ -174,6 +174,7 @@
 
       for (const p of room.platforms) {
         if (p.type === "glass_bridge" && p.safe === false) continue;
+        if (p.stressTarget && (stressTargetAlignments[p.stressTarget] || 0) < 0.8) continue;
         const isLowest = p.lane === "lower";
         if (dropHeld && !isLowest) continue;
 
@@ -318,9 +319,10 @@
         targetVisibility === undefined
           ? reveal
           : Math.max(0, Math.min(1, (targetVisibility - 0.35) / 0.65));
+      const bridgeReveal = targetVisibility === undefined ? reveal : stressReveal;
 
       // Initially very faint, ghostly optical glass so bridges are hard to spot
-      const baseAlpha = 0.05 + reveal * 0.28;
+      const baseAlpha = 0.05 + bridgeReveal * 0.28;
       const glassGrad = ctx.createLinearGradient(p.x, p.y, p.x, p.y + p.h);
       glassGrad.addColorStop(0, `rgba(170, 238, 255, ${baseAlpha})`);
       glassGrad.addColorStop(0.5, `rgba(96, 198, 230, ${baseAlpha * 0.5})`);
@@ -329,11 +331,11 @@
       ctx.fillRect(p.x, p.y, p.w, p.h);
 
       // Subtle shimmer only strengthens as alignment is approached
-      if (reveal > 0.05) {
+      if (bridgeReveal > 0.05) {
         const shimmerX = p.x + ((time * 90) % (p.w + 80)) - 40;
         const shimGrad = ctx.createLinearGradient(shimmerX - 30, p.y, shimmerX + 30, p.y);
         shimGrad.addColorStop(0, "rgba(255, 255, 255, 0)");
-        shimGrad.addColorStop(0.5, `rgba(230, 252, 255, ${0.32 * reveal})`);
+        shimGrad.addColorStop(0.5, `rgba(230, 252, 255, ${0.32 * bridgeReveal})`);
         shimGrad.addColorStop(1, "rgba(255, 255, 255, 0)");
         ctx.fillStyle = shimGrad;
         ctx.fillRect(p.x, p.y, p.w, p.h);
@@ -379,17 +381,17 @@
       }
 
       // Faint ghostly edge when unaligned; crisp luminous rails & brass brackets when aligned
-      ctx.strokeStyle = `rgba(180, 242, 255, ${0.14 + reveal * 0.62})`;
-      ctx.lineWidth = 1.2 + reveal * 0.5;
-      if (reveal < 0.25) ctx.setLineDash([6, 10]);
+      ctx.strokeStyle = `rgba(180, 242, 255, ${0.14 + bridgeReveal * 0.62})`;
+      ctx.lineWidth = 1.2 + bridgeReveal * 0.5;
+      if (bridgeReveal < 0.25) ctx.setLineDash([6, 10]);
       ctx.beginPath();
       ctx.moveTo(p.x, p.y + 0.5);
       ctx.lineTo(p.x + p.w, p.y + 0.5);
       ctx.stroke();
       ctx.setLineDash([]);
 
-      if (reveal > 0.2) {
-        ctx.globalAlpha = reveal;
+      if (bridgeReveal > 0.2) {
+        ctx.globalAlpha = bridgeReveal;
         ctx.fillStyle = COLORS.brass;
         ctx.fillRect(p.x - 2, p.y - 2, 8, p.h + 4);
         ctx.fillRect(p.x + p.w - 6, p.y - 2, 8, p.h + 4);
@@ -411,12 +413,8 @@
       ctx.textBaseline = "middle";
       ctx.font = "700 9px 'Segoe UI', system-ui, sans-serif";
       ctx.fillStyle = alignment >= 0.8 ? COLORS.prismCore : COLORS.textPrimary;
-      const state = alignment >= 0.8 ? "LOCKED" : `${Math.round(alignment * 100)}%`;
-      ctx.fillText(
-        `${target.label} • F1 ${target.filter1Deg}° / F2 ${target.filter2Deg}° • ${state}`,
-        x + width * 0.5,
-        y + 11
-      );
+      const state = alignment >= 0.8 ? "OPEN" : `ALIGN ${Math.round(alignment * 100)}%`;
+      ctx.fillText(`${target.label} • ${state}`, x + width * 0.5, y + 11);
       ctx.restore();
     }
 

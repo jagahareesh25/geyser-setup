@@ -312,7 +312,11 @@
       this.elapsedRun += dt;
       this.map.update(dt);
       this.polariscope.update(dt, this.input, this.vents);
-      this.player.update(dt, this.input, this.particles, this.map);
+      const stressTargetAlignments = this.map.getStressTargetAlignments(
+        this.polariscope.filter1Deg,
+        this.polariscope.filter2Deg
+      );
+      this.player.update(dt, this.input, this.particles, this.map, stressTargetAlignments);
       for (const h of this.hazards) {
         h.blockPlayer(this.player);
       }
@@ -917,7 +921,7 @@
         for (let i = 0; i < room.stressTargets.length; i++) {
           const target = room.stressTargets[i];
           const progress = alignments[target.id] || 0;
-          const state = progress >= 0.8 ? "LOCKED" : `ALIGN ${Math.round(progress * 100)}%`;
+          const state = progress >= 0.8 ? "OPEN" : `ALIGN ${Math.round(progress * 100)}%`;
           ctx.fillStyle = progress >= 0.8
             ? POLARITIES[i].color
             : COLORS.textMuted;
@@ -927,6 +931,9 @@
             156 + i * 16
           );
         }
+        ctx.fillStyle = COLORS.textMuted;
+        ctx.font = "600 10px 'Segoe UI', system-ui, sans-serif";
+        ctx.fillText("Each marked bridge opens only for its own F1 / F2 alignment.", 24, 190);
       }
 
       // Guided starter level prompt banner
