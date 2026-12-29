@@ -27,6 +27,7 @@
       PLAYING: "PLAYING",
       PAUSED: "PAUSED",
       GAME_OVER: "GAME_OVER",
+      VICTORY: "VICTORY",
     }),
 
     // Two orthogonal polarization bands (colorblind-friendly via angle + pattern)

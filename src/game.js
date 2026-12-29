@@ -77,6 +77,7 @@
         resume: { x: WIDTH * 0.5 - 120, y: 332, w: 240, h: 54 },
         restartPause: { x: WIDTH * 0.5 - 120, y: 400, w: 240, h: 54 },
         retry: { x: WIDTH * 0.5 - 124, y: 500, w: 248, h: 58 },
+        nextLevel: { x: WIDTH * 0.5 - 124, y: 492, w: 248, h: 58 },
         mute: { x: WIDTH - 104, y: 20, w: 38, h: 38 },
         pause: { x: WIDTH - 58, y: 20, w: 38, h: 38 },
       };
@@ -230,6 +231,14 @@
           this.startNewRun();
           return;
         }
+        if (
+          this.state === STATES.VICTORY &&
+          this._pointInRect(click.x, click.y, this.uiButtons.nextLevel)
+        ) {
+          this.state = STATES.PLAYING;
+          this._enterRoom("basin", 140);
+          return;
+        }
         // Any other click during active play flips polarization
         if (this.state === STATES.PLAYING) {
           this._tryFlipPlayer();
@@ -262,6 +271,15 @@
         for (const vent of this.vents) vent.update(dt, this.audio, this.particles, true);
         if (this.gameOverLock <= 0 && (this.input.consumeAction("confirm") || this.input.consumeAction("restart"))) {
           this.startNewRun();
+        }
+        return;
+      }
+
+      if (this.state === STATES.VICTORY) {
+        this.particles.update(dt);
+        if (this.input.consumeAction("confirm")) {
+          this.state = STATES.PLAYING;
+          this._enterRoom("basin", 140);
         }
         return;
       }
@@ -299,6 +317,16 @@
         h.blockPlayer(this.player);
       }
       this.particles.update(dt);
+
+      // Level 1 Destination check
+      if (this.map.checkDestination(this.player)) {
+        this.score += 500;
+        this._saveBestScore();
+        this.audio.playHarmonicBurst();
+        this.state = STATES.VICTORY;
+        this.input.clearTransient();
+        return;
+      }
 
       // Room portal transition
       const portal = this.map.checkPortals(this.player);
@@ -727,6 +755,8 @@
         this._drawPauseOverlay();
       } else if (this.state === STATES.GAME_OVER) {
         this._drawGameOverOverlay();
+      } else if (this.state === STATES.VICTORY) {
+        this._drawVictoryOverlay();
       }
 
       r.endFrame();
@@ -1128,6 +1158,42 @@
         "PLAY AGAIN",
         POLARITIES[0].color,
         this._isHovered(this.uiButtons.retry)
+      );
+    }
+
+    _drawVictoryOverlay() {
+      const r = this.renderer;
+      const ctx = r.ctx;
+      const cx = WIDTH * 0.5;
+
+      ctx.save();
+      ctx.fillStyle = "rgba(4, 14, 22, 0.62)";
+      ctx.fillRect(0, 0, WIDTH, HEIGHT);
+      r.drawRoundRect(cx - 250, 178, 500, 396, 18, COLORS.panelBg, COLORS.prismEdge, 2);
+
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = COLORS.prismEdge;
+      ctx.font = "800 42px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText("LEVEL 1 COMPLETE!", cx, 236);
+
+      ctx.fillStyle = COLORS.textPrimary;
+      ctx.font = "600 18px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText("You revealed and crossed the safe transparent bridge!", cx, 290);
+
+      ctx.fillStyle = COLORS.textMuted;
+      ctx.font = "600 13px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText("SCORE", cx, 344);
+      ctx.fillStyle = COLORS.textPrimary;
+      ctx.font = "800 48px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText(Math.floor(this.score).toLocaleString(), cx, 392);
+      ctx.restore();
+
+      r.drawButton(
+        this.uiButtons.nextLevel,
+        "CONTINUE  (ENTER)",
+        COLORS.prismEdge,
+        this._isHovered(this.uiButtons.nextLevel)
       );
     }
   }

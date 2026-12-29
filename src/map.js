@@ -28,6 +28,7 @@
       portals: [
         { x: WIDTH - 110, y: GROUND_WALK_Y - 76, w: 46, h: 76, targetRoom: "basin", spawnX: 140, label: "SINTER BASIN →" },
       ],
+      destination: { x: 472, y: 475 - 64, w: 54, h: 64, label: "DESTINATION" },
     },
 
     basin: {
@@ -176,6 +177,17 @@
       return null;
     }
 
+    checkDestination(player) {
+      const d = this.getRoom().destination;
+      if (!d) return false;
+      return (
+        player.x >= d.x &&
+        player.x <= d.x + d.w &&
+        player.feetY >= d.y &&
+        player.feetY <= d.y + d.h + 14
+      );
+    }
+
     /**
      * Picks a random reachable (x, y) on one of the room's lanes for prism spawns.
      */
@@ -205,6 +217,37 @@
       for (const portal of room.portals) {
         this._drawPortal(ctx, portal, room.accent, time);
       }
+
+      // Draw Level 1 destination beacon if present
+      if (room.destination) {
+        this._drawDestination(ctx, room.destination, time);
+      }
+    }
+
+    _drawDestination(ctx, d, time) {
+      ctx.save();
+      const cx = d.x + d.w * 0.5;
+      const cy = d.y + d.h * 0.5;
+      const pulse = 0.7 + 0.3 * Math.sin(time * 4.5);
+
+      const glow = ctx.createRadialGradient(cx, cy, 4, cx, cy, 46);
+      glow.addColorStop(0, `rgba(255, 224, 120, ${0.55 * pulse})`);
+      glow.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 46, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Golden observatory beacon pillar
+      ctx.strokeStyle = COLORS.prismEdge;
+      ctx.lineWidth = 2.6;
+      ctx.strokeRect(d.x + 12, d.y + 12, d.w - 24, d.h - 12);
+
+      ctx.fillStyle = COLORS.prismCore;
+      ctx.font = "800 12px 'Segoe UI', system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(d.label, cx, d.y - 6);
+      ctx.restore();
     }
 
     _drawRockPlatform(ctx, p) {
