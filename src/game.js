@@ -877,19 +877,18 @@
       ctx.fillText(`${band.name} ${band.angleLabel}`, chipX + 50, 46);
       ctx.restore();
 
-      // Subtle bottom shelf control legend
+      // Compact control hint
       ctx.save();
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillStyle = "rgba(210, 236, 245, 0.72)";
-      ctx.font = "600 13px 'Segoe UI', system-ui, sans-serif";
+      ctx.font = "600 11px 'Segoe UI', system-ui, sans-serif";
       ctx.fillText(
-        "A/D or ←/→: Move  •  W/↑: Jump  •  F: Vent Valve  •  Q/E & J/L: Polariscope  •  Space: Flip",
+        "MOVE A/D  •  JUMP W  •  FILTERS Q/E + J/L  •  FLIP SPACE  •  VENT F",
         WIDTH * 0.5,
-        HEIGHT - 24
+        HEIGHT - 20
       );
 
-      // Current room, friction state & two-filter polariscope readout
       const room = this.map.getRoom();
       const frictionState = this.map.getFrictionState(this.player);
       const frictionLabel = room.frictionState === "zero"
@@ -899,27 +898,112 @@
           : frictionState === "zero"
             ? "SLICK GLASS"
             : "HIGH FRICTION";
-      ctx.textAlign = "left";
-      ctx.fillStyle = room.accent;
-      ctx.font = "700 12px 'Segoe UI', system-ui, sans-serif";
-      ctx.fillText(`ROOM: ${room.name}  •  ${frictionLabel}`, 24, 96);
-
-      ctx.fillStyle = COLORS.textMuted;
-      ctx.fillText(
-        `FILTERS  F1(Q/E): ${Math.round(this.polariscope.filter1Deg)}°  |  F2(J/L): ${Math.round(this.polariscope.filter2Deg)}°`,
-        24,
-        114
+      const hasStressTargets = Boolean(room.stressTargets && room.stressTargets.length);
+      const panelX = 20;
+      const panelY = 92;
+      const panelW = 400;
+      const panelH = hasStressTargets ? 170 : 128;
+      r.drawRoundRect(
+        panelX,
+        panelY,
+        panelW,
+        panelH,
+        12,
+        "rgba(8, 20, 32, 0.84)",
+        COLORS.panelBorder,
+        1.2
       );
 
-      // Timed geyser pressure cycle indicator & visual route warning
+      ctx.save();
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = room.accent;
+      ctx.font = "800 12px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText(`LEVEL  •  ${room.name}`, panelX + 16, panelY + 18);
+
+      ctx.fillStyle = COLORS.textMuted;
+      ctx.font = "700 9px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText("ANGLE", panelX + 16, panelY + 43);
+      ctx.fillStyle = POLARITIES[0].color;
+      ctx.font = "700 11px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText(`F1 ${Math.round(this.polariscope.filter1Deg)}°`, panelX + 80, panelY + 43);
+      ctx.fillStyle = POLARITIES[1].color;
+      ctx.fillText(`F2 ${Math.round(this.polariscope.filter2Deg)}°`, panelX + 170, panelY + 43);
+      ctx.fillStyle = COLORS.textPrimary;
+      ctx.fillText(`Δ ${Math.round(this.polariscope.getDeltaDeg())}°`, panelX + 260, panelY + 43);
+
+      let pressureText;
+      let pressureColor;
+      if (room.id === "starter") {
+        pressureText = "PRESSURE  •  CALM TRAINING";
+        pressureColor = POLARITIES[0].color;
+      } else if (this.pressurePhase === "WARNING") {
+        pressureText = `PRESSURE  •  SURGE IN ${this.pressureTimer.toFixed(1)}s`;
+        pressureColor = COLORS.danger;
+      } else if (this.pressurePhase === "SURGE") {
+        pressureText = `PRESSURE  •  SURGE ${this.pressureTimer.toFixed(1)}s`;
+        pressureColor = POLARITIES[1].color;
+      } else {
+        pressureText = `PRESSURE  •  CALM ${this.pressureTimer.toFixed(1)}s`;
+        pressureColor = POLARITIES[0].color;
+      }
+
+      ctx.fillStyle = pressureColor;
+      ctx.font = "800 10px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText(pressureText, panelX + 16, panelY + 67);
+      ctx.textAlign = "right";
+      ctx.fillStyle = frictionLabel === "HIGH FRICTION" ? COLORS.textMuted : COLORS.prismEdge;
+      ctx.font = "700 9px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText(frictionLabel, panelX + panelW - 16, panelY + 67);
+      ctx.textAlign = "left";
+
+      let objective;
+      if (room.id === "starter") {
+        objective = [
+          "Align filters to reveal the safe bridge.",
+          "Jump onto the glowing glass bridge.",
+          "Reach the right-hand basin portal.",
+        ][this.starterStep];
+      } else if (room.destination) {
+        objective = "Reach the golden destination beacon.";
+      } else if (hasStressTargets) {
+        objective = "Align each stress bridge to its own angles.";
+      } else {
+        objective = "Reach a glowing archway; collect prisms.";
+      }
+
+      ctx.fillStyle = COLORS.textMuted;
+      ctx.font = "700 9px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText("OBJECTIVE", panelX + 16, panelY + 91);
+      ctx.fillStyle = COLORS.textPrimary;
+      ctx.font = "600 11px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillText(objective, panelX + 16, panelY + 108);
+
+      if (hasStressTargets) {
+        const alignments = this.map.getStressTargetAlignments(
+          this.polariscope.filter1Deg,
+          this.polariscope.filter2Deg
+        );
+        ctx.font = "700 10px 'Segoe UI', system-ui, sans-serif";
+        for (let i = 0; i < room.stressTargets.length; i++) {
+          const target = room.stressTargets[i];
+          const progress = alignments[target.id] || 0;
+          const state = progress >= 0.8 ? "OPEN" : `ALIGN ${Math.round(progress * 100)}%`;
+          ctx.fillStyle = progress >= 0.8 ? POLARITIES[i].color : COLORS.textMuted;
+          ctx.fillText(
+            `${target.label}  •  F1 ${target.filter1Deg}° / F2 ${target.filter2Deg}°  •  ${state}`,
+            panelX + 16,
+            panelY + 132 + i * 18
+          );
+        }
+      }
+      ctx.restore();
+
+      // Pressure warning line marks the route before the surge arrives.
       if (this.pressurePhase === "WARNING") {
         const pulse = 0.55 + 0.45 * Math.sin(this.time * 14);
         ctx.save();
         ctx.globalAlpha = pulse;
-        ctx.fillStyle = COLORS.danger;
-        ctx.font = "800 13px 'Segoe UI', system-ui, sans-serif";
-        ctx.fillText(`⚠ PRESSURE SURGE IN ${this.pressureTimer.toFixed(1)}s`, 24, 134);
-        // Subtle pulsing warning line along the playable route
         ctx.strokeStyle = COLORS.danger;
         ctx.lineWidth = 2;
         ctx.setLineDash([12, 10]);
@@ -928,53 +1012,6 @@
         ctx.lineTo(WIDTH - 60, App.CONFIG.GROUND_WALK_Y);
         ctx.stroke();
         ctx.setLineDash([]);
-        ctx.restore();
-      } else if (this.pressurePhase === "SURGE") {
-        ctx.fillStyle = POLARITIES[1].color;
-        ctx.font = "800 13px 'Segoe UI', system-ui, sans-serif";
-        ctx.fillText(`🔥 HIGH PRESSURE SURGE (${this.pressureTimer.toFixed(1)}s)`, 24, 134);
-      } else {
-        ctx.fillStyle = POLARITIES[0].color;
-        ctx.font = "600 12px 'Segoe UI', system-ui, sans-serif";
-        ctx.fillText(`PRESSURE: CALM (${this.pressureTimer.toFixed(0)}s)`, 24, 134);
-      }
-
-      if (room.stressTargets) {
-        const alignments = this.map.getStressTargetAlignments(
-          this.polariscope.filter1Deg,
-          this.polariscope.filter2Deg
-        );
-        ctx.font = "700 11px 'Segoe UI', system-ui, sans-serif";
-        for (let i = 0; i < room.stressTargets.length; i++) {
-          const target = room.stressTargets[i];
-          const progress = alignments[target.id] || 0;
-          const state = progress >= 0.8 ? "OPEN" : `ALIGN ${Math.round(progress * 100)}%`;
-          ctx.fillStyle = progress >= 0.8
-            ? POLARITIES[i].color
-            : COLORS.textMuted;
-          ctx.fillText(
-            `${target.label}: F1 ${target.filter1Deg}° / F2 ${target.filter2Deg}° • ${state}`,
-            24,
-            156 + i * 16
-          );
-        }
-        ctx.fillStyle = COLORS.textMuted;
-        ctx.font = "600 10px 'Segoe UI', system-ui, sans-serif";
-        ctx.fillText("Glass is slick; pressure surges remove grip from every lane.", 24, 190);
-      }
-
-      // Guided starter level prompt banner
-      if (this.map.currentRoomId === "starter") {
-        const prompts = [
-          "STEP 1: Rotate Polariscope filters (Q/E or J/L) toward 90° to reveal safe bridges",
-          "STEP 2: Jump (W / ↑) onto the glowing Cyan-Gold safe bridge!",
-          "GREAT! Walk right through the archway → to enter Sunlit Sinter Basin",
-        ];
-        ctx.save();
-        ctx.textAlign = "center";
-        ctx.fillStyle = COLORS.prismEdge;
-        ctx.font = "700 15px 'Segoe UI', system-ui, sans-serif";
-        ctx.fillText(prompts[this.starterStep], WIDTH * 0.5, 192);
         ctx.restore();
       }
 
