@@ -92,10 +92,15 @@
 
     _enterRoom(roomId, spawnX) {
       this.map.setRoom(roomId);
+      this.map.setPressurePhase(this.pressurePhase);
+      this.pressureTimer = Math.min(
+        this.pressureTimer,
+        this._getPressurePhaseDuration(this.pressurePhase)
+      );
       this.vents = this._createVents();
       this.prisms.length = 0;
       this.hazards.length = 0;
-      this.hazardSpawnTimer = 4.5;
+      this.hazardSpawnTimer = 4.5 * (this.map.getRoom().hazardSpawnMultiplier || 1);
       this.particles.reset();
       this.player.x = spawnX;
       this.player.vx = 0;
@@ -166,6 +171,7 @@
       this.prismSpawnTimer = 1.4;
       this.pressurePhase = "CALM";
       this.pressureTimer = 8.0;
+      this.map.setPressurePhase(this.pressurePhase);
       this.starterStep = 0;
       this._spawnPrism();
     }
@@ -441,6 +447,14 @@
       return Math.min(1, this.elapsedRun / 90);
     }
 
+    _getPressurePhaseDuration(phase) {
+      const defaults = { CALM: 8.0, WARNING: 3.2, SURGE: 6.5 };
+      const cycle = this.map.getRoom().pressureCycle;
+      return cycle && cycle[phase.toLowerCase()]
+        ? cycle[phase.toLowerCase()]
+        : defaults[phase];
+    }
+
     _updateHazards(dt) {
       this.hazardSpawnTimer -= dt;
       if (this.hazardSpawnTimer <= 0 && this.hazards.length < 2) {
@@ -450,7 +464,8 @@
         const w = type === "steam_burst" ? 180 : 44;
         const h = type === "steam_burst" ? 48 : 82;
         this.hazards.push(new App.EnvironmentalHazard(type, x, y, w, h));
-        this.hazardSpawnTimer = this.pressurePhase === "SURGE" ? 3.2 : 5.5;
+        const baseInterval = this.pressurePhase === "SURGE" ? 3.2 : 5.5;
+        this.hazardSpawnTimer = baseInterval * (this.map.getRoom().hazardSpawnMultiplier || 1);
       }
 
       for (let i = this.hazards.length - 1; i >= 0; i--) {
@@ -471,21 +486,23 @@
 
       if (this.pressurePhase === "CALM") {
         this.pressurePhase = "WARNING";
-        this.pressureTimer = 3.2;
+        this.pressureTimer = this._getPressurePhaseDuration("WARNING");
       } else if (this.pressurePhase === "WARNING") {
         this.pressurePhase = "SURGE";
-        this.pressureTimer = 6.5;
+        this.pressureTimer = this._getPressurePhaseDuration("SURGE");
         this.renderer.addShake(7, 0.28);
         this.renderer.addFlash(COLORS.danger, 0.22);
       } else {
         this.pressurePhase = "CALM";
-        this.pressureTimer = 8.0;
+        this.pressureTimer = this._getPressurePhaseDuration("CALM");
       }
+      this.map.setPressurePhase(this.pressurePhase);
     }
 
     _updateVentDirector(dt) {
       const diff = this._getDifficulty();
       const surgeMult = this.pressurePhase === "SURGE" ? 0.58 : 1.0;
+      const roomSpawnMultiplier = this.map.getRoom().ventSpawnMultiplier || 1;
       this.ventSpawnTimer -= dt;
       if (this.ventSpawnTimer > 0) return;
 
@@ -518,7 +535,10 @@
         }
       }
 
-      const interval = (VENTS.baseInterval - diff * (VENTS.baseInterval - VENTS.minInterval)) * surgeMult;
+      const interval =
+        (VENTS.baseInterval - diff * (VENTS.baseInterval - VENTS.minInterval)) *
+        surgeMult *
+        roomSpawnMultiplier;
       this.ventSpawnTimer = interval * (0.85 + Math.random() * 0.3);
     }
 
@@ -871,7 +891,14 @@
 
       // Current room, friction state & two-filter polariscope readout
       const room = this.map.getRoom();
-      const frictionLabel = room.frictionState === "zero" ? "ZERO FRICTION (SLIDE)" : "HIGH FRICTION";
+      const frictionState = this.map.getFrictionState(this.player);
+      const frictionLabel = room.frictionState === "zero"
+        ? "ZERO FRICTION (SLIDE)"
+        : this.pressurePhase === "SURGE" && room.surgeFrictionState
+          ? "SURGE-WIDE SLIDE"
+          : frictionState === "zero"
+            ? "SLICK GLASS"
+            : "HIGH FRICTION";
       ctx.textAlign = "left";
       ctx.fillStyle = room.accent;
       ctx.font = "700 12px 'Segoe UI', system-ui, sans-serif";
@@ -933,7 +960,7 @@
         }
         ctx.fillStyle = COLORS.textMuted;
         ctx.font = "600 10px 'Segoe UI', system-ui, sans-serif";
-        ctx.fillText("Each marked bridge opens only for its own F1 / F2 alignment.", 24, 190);
+        ctx.fillText("Glass is slick; pressure surges remove grip from every lane.", 24, 190);
       }
 
       // Guided starter level prompt banner

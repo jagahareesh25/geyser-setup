@@ -34,8 +34,12 @@
     basin: {
       id: "basin",
       name: "SUNLIT SINTER BASIN",
-      subtitle: "Split-Tier Caldera • Twin Stress Alignments",
+      subtitle: "Slick Glass • Short Pressure Windows",
       frictionState: "high",
+      surgeFrictionState: "zero",
+      pressureCycle: { calm: 5.8, warning: 1.8, surge: 6.4 },
+      ventSpawnMultiplier: 0.88,
+      hazardSpawnMultiplier: 0.85,
       accent: POLARITIES[0].color,
       ventXs: [150, 360, 570, 780, 990, 1140],
       stressTargets: [
@@ -47,17 +51,21 @@
         { x: 60, y: GROUND_WALK_Y, w: 1160, h: 20, type: "rock", lane: "lower" },
         // Mid lane: broken ledges and bridges with a raised center spur
         { x: 90, y: 500, w: 190, h: 16, type: "rock", lane: "mid" },
-        { x: 280, y: 500, w: 190, h: 12, type: "glass_bridge", lane: "mid", safe: true },
+        { x: 280, y: 500, w: 190, h: 12, type: "glass_bridge", lane: "mid", safe: true, frictionState: "zero" },
         { x: 510, y: 440, w: 170, h: 16, type: "rock", lane: "mid" },
-        { x: 680, y: 440, w: 200, h: 12, type: "glass_bridge", lane: "mid", safe: true, stressTarget: "west" },
+        { x: 680, y: 440, w: 200, h: 12, type: "glass_bridge", lane: "mid", safe: true, frictionState: "zero", stressTarget: "west" },
         { x: 910, y: 500, w: 150, h: 16, type: "rock", lane: "mid" },
         { x: 1060, y: 500, w: 130, h: 12, type: "glass_bridge", lane: "mid", safe: true },
         // Upper lane: staggered observation spans above the geyser vents
         { x: 180, y: 350, w: 160, h: 16, type: "rock", lane: "upper" },
-        { x: 340, y: 350, w: 200, h: 12, type: "glass_bridge", lane: "upper", safe: true },
-        { x: 580, y: 350, w: 190, h: 12, type: "glass_bridge", lane: "upper", safe: true, stressTarget: "east" },
+        { x: 340, y: 350, w: 200, h: 12, type: "glass_bridge", lane: "upper", safe: true, frictionState: "zero" },
+        { x: 580, y: 350, w: 190, h: 12, type: "glass_bridge", lane: "upper", safe: true, frictionState: "zero", stressTarget: "east" },
         { x: 810, y: 350, w: 190, h: 16, type: "rock", lane: "upper" },
         { x: 1000, y: 350, w: 150, h: 12, type: "glass_bridge", lane: "upper", safe: true },
+        // Switchback spur connects the center shelf to the upper target route
+        { x: 425, y: 425, w: 90, h: 14, type: "rock", lane: "switchback" },
+        { x: 515, y: 425, w: 145, h: 12, type: "glass_bridge", lane: "switchback", safe: true, frictionState: "zero" },
+        { x: 660, y: 385, w: 120, h: 14, type: "rock", lane: "switchback" },
       ],
       portals: [
         { x: 64, y: GROUND_WALK_Y - 76, w: 46, h: 76, targetRoom: "obsidian", spawnX: 1150, label: "← OBSIDIAN GLASSWAY" },
@@ -116,14 +124,33 @@
     constructor() {
       this.currentRoomId = "starter";
       this.roomBannerTimer = 2.4;
+      this.pressurePhase = "CALM";
     }
 
     getRoom() {
       return ROOMS[this.currentRoomId] || ROOMS.starter;
     }
 
-    getFrictionState() {
-      return this.getRoom().frictionState || "high";
+    getFrictionState(player) {
+      const room = this.getRoom();
+      if (room.surgeFrictionState && this.pressurePhase === "SURGE") {
+        return room.surgeFrictionState;
+      }
+
+      if (player) {
+        const platform = room.platforms.find((p) => {
+          const standingOn = player.feetY >= p.y - 2 && player.feetY <= p.y + 4;
+          const overlaps = player.x + 14 >= p.x && player.x - 14 <= p.x + p.w;
+          return p.frictionState && standingOn && overlaps;
+        });
+        if (platform) return platform.frictionState;
+      }
+
+      return room.frictionState || "high";
+    }
+
+    setPressurePhase(phase) {
+      this.pressurePhase = phase;
     }
 
     getStressTargetAlignments(filter1Deg, filter2Deg) {

@@ -149,7 +149,7 @@
 
       // Horizontal keyboard movement (ArrowLeft/A and ArrowRight/D)
       // Adapts acceleration, braking, and sliding to the room's frictionState ("high" vs "zero")
-      const frictionState = map ? map.getFrictionState() : "high";
+      const frictionState = map ? map.getFrictionState(this) : "high";
       const isZeroFriction = frictionState === "zero";
       const moveX = input.getMoveX();
 
