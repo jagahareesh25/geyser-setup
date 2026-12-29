@@ -37,17 +37,27 @@
       subtitle: "Central Geothermal Valley • High Friction",
       frictionState: "high",
       accent: POLARITIES[0].color,
-      ventXs: [160, 390, 640, 890, 1120],
+      ventXs: [150, 360, 570, 780, 990, 1140],
+      stressTargets: [
+        { id: "west", label: "WEST SHEAR", filter1Deg: 35, filter2Deg: 125, toleranceDeg: 10 },
+        { id: "east", label: "EAST SHEAR", filter1Deg: 145, filter2Deg: 55, toleranceDeg: 10 },
+      ],
       platforms: [
-        // Lower lane: main sinter terrace
+        // Lower lane: broad sinter floor with stepping-stone routes above it
         { x: 60, y: GROUND_WALK_Y, w: 1160, h: 20, type: "rock", lane: "lower" },
-        // Mid lane: left & right rock ledges connected by transparent glass bridges
-        { x: 110, y: 470, w: 230, h: 16, type: "rock", lane: "mid" },
-        { x: 340, y: 470, w: 260, h: 12, type: "glass_bridge", lane: "mid", safe: true },
-        { x: 680, y: 470, w: 260, h: 12, type: "glass_bridge", lane: "mid", safe: false },
-        { x: 940, y: 470, w: 230, h: 16, type: "rock", lane: "mid" },
-        // Upper lane: central transparent observation bridge
-        { x: 430, y: 335, w: 420, h: 12, type: "glass_bridge", lane: "upper", safe: true },
+        // Mid lane: broken ledges and bridges with a raised center spur
+        { x: 90, y: 500, w: 190, h: 16, type: "rock", lane: "mid" },
+        { x: 280, y: 500, w: 190, h: 12, type: "glass_bridge", lane: "mid", safe: true },
+        { x: 510, y: 440, w: 170, h: 16, type: "rock", lane: "mid" },
+        { x: 680, y: 440, w: 200, h: 12, type: "glass_bridge", lane: "mid", safe: true, stressTarget: "west" },
+        { x: 910, y: 500, w: 150, h: 16, type: "rock", lane: "mid" },
+        { x: 1060, y: 500, w: 130, h: 12, type: "glass_bridge", lane: "mid", safe: true },
+        // Upper lane: staggered observation spans above the geyser vents
+        { x: 180, y: 350, w: 160, h: 16, type: "rock", lane: "upper" },
+        { x: 340, y: 350, w: 200, h: 12, type: "glass_bridge", lane: "upper", safe: true },
+        { x: 580, y: 350, w: 190, h: 12, type: "glass_bridge", lane: "upper", safe: true, stressTarget: "east" },
+        { x: 810, y: 350, w: 190, h: 16, type: "rock", lane: "upper" },
+        { x: 1000, y: 350, w: 150, h: 12, type: "glass_bridge", lane: "upper", safe: true },
       ],
       portals: [
         { x: 64, y: GROUND_WALK_Y - 76, w: 46, h: 76, targetRoom: "obsidian", spawnX: 1150, label: "← OBSIDIAN GLASSWAY" },
@@ -114,6 +124,25 @@
 
     getFrictionState() {
       return this.getRoom().frictionState || "high";
+    }
+
+    getStressTargetAlignments(filter1Deg, filter2Deg) {
+      const targets = this.getRoom().stressTargets || [];
+      const axisError = (angle, target) => {
+        const diff = ((angle - target + 90) % 180 + 180) % 180 - 90;
+        return Math.abs(diff);
+      };
+      const alignments = {};
+
+      for (const target of targets) {
+        const error = Math.max(
+          axisError(filter1Deg, target.filter1Deg),
+          axisError(filter2Deg, target.filter2Deg)
+        );
+        alignments[target.id] = Math.max(0, 1 - error / target.toleranceDeg);
+      }
+
+      return alignments;
     }
 
     setRoom(roomId) {
@@ -200,16 +229,26 @@
       return { x, y };
     }
 
-    draw(renderer, time, stressVis = 1) {
+    draw(renderer, time, stressVis = 1, stressTargetAlignments = {}) {
       const ctx = renderer.ctx;
       const room = this.getRoom();
 
       // Draw platforms & transparent bridges
       for (const p of room.platforms) {
         if (p.type === "glass_bridge") {
-          this._drawTransparentBridge(ctx, p, time, stressVis);
+          const targetVis = p.stressTarget
+            ? stressTargetAlignments[p.stressTarget]
+            : undefined;
+          this._drawTransparentBridge(ctx, p, time, stressVis, targetVis);
         } else {
           this._drawRockPlatform(ctx, p);
+        }
+      }
+
+      for (const target of room.stressTargets || []) {
+        const platform = room.platforms.find((p) => p.stressTarget === target.id);
+        if (platform) {
+          this._drawStressTarget(ctx, platform, target, stressTargetAlignments[target.id] || 0);
         }
       }
 
@@ -271,10 +310,14 @@
       ctx.restore();
     }
 
-    _drawTransparentBridge(ctx, p, time, stressVis = 0) {
+    _drawTransparentBridge(ctx, p, time, stressVis = 0, targetVisibility) {
       ctx.save();
       // Reveal curve: bridges stay faint & indistinguishable until near-90° alignment
       const reveal = Math.max(0, Math.min(1, (stressVis - 0.55) / 0.35));
+      const stressReveal =
+        targetVisibility === undefined
+          ? reveal
+          : Math.max(0, Math.min(1, (targetVisibility - 0.35) / 0.65));
 
       // Initially very faint, ghostly optical glass so bridges are hard to spot
       const baseAlpha = 0.05 + reveal * 0.28;
@@ -297,14 +340,18 @@
       }
 
       // Glowing photoelastic stress lines only appear when correct polariscopic alignment is achieved
-      if (reveal > 0.04) {
+      if (stressReveal > 0.04) {
         const isSafe = p.safe !== false;
         ctx.save();
         ctx.globalCompositeOperation = "screen";
-        ctx.globalAlpha = reveal * (isSafe ? 0.92 : 0.85);
-        ctx.shadowBlur = 12 * reveal;
-        ctx.shadowColor = isSafe ? POLARITIES[0].color : COLORS.danger;
-        ctx.strokeStyle = isSafe ? COLORS.prismEdge : COLORS.danger;
+        ctx.globalAlpha = stressReveal * (isSafe ? 0.92 : 0.85);
+        ctx.shadowBlur = 12 * stressReveal;
+        ctx.shadowColor = p.stressTarget ? POLARITIES[p.stressTarget === "west" ? 0 : 1].color : isSafe ? POLARITIES[0].color : COLORS.danger;
+        ctx.strokeStyle = p.stressTarget
+          ? POLARITIES[p.stressTarget === "west" ? 0 : 1].color
+          : isSafe
+            ? COLORS.prismEdge
+            : COLORS.danger;
         ctx.lineWidth = 2.2;
 
         if (isSafe) {
@@ -347,6 +394,29 @@
         ctx.fillRect(p.x - 2, p.y - 2, 8, p.h + 4);
         ctx.fillRect(p.x + p.w - 6, p.y - 2, 8, p.h + 4);
       }
+      ctx.restore();
+    }
+
+    _drawStressTarget(ctx, platform, target, alignment) {
+      ctx.save();
+      const width = Math.min(platform.w, 184);
+      const x = platform.x + (platform.w - width) * 0.5;
+      const y = platform.y - 28;
+      ctx.fillStyle = "rgba(8, 19, 30, 0.82)";
+      ctx.fillRect(x, y, width, 22);
+      ctx.strokeStyle = alignment >= 0.8 ? POLARITIES[target.id === "west" ? 0 : 1].color : COLORS.panelBorder;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x, y, width, 22);
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.font = "700 9px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillStyle = alignment >= 0.8 ? COLORS.prismCore : COLORS.textPrimary;
+      const state = alignment >= 0.8 ? "LOCKED" : `${Math.round(alignment * 100)}%`;
+      ctx.fillText(
+        `${target.label} • F1 ${target.filter1Deg}° / F2 ${target.filter2Deg}° • ${state}`,
+        x + width * 0.5,
+        y + 11
+      );
       ctx.restore();
     }
 

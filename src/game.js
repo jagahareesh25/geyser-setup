@@ -718,7 +718,11 @@
       }
 
       // Layer 3b: Platform lanes, transparent optical-glass bridges (with stress lines), and room portals
-      this.map.draw(r, this.time, this.polariscope.getStressVisibility());
+      const stressTargetAlignments = this.map.getStressTargetAlignments(
+        this.polariscope.filter1Deg,
+        this.polariscope.filter2Deg
+      );
+      this.map.draw(r, this.time, this.polariscope.getStressVisibility(), stressTargetAlignments);
 
       // Layer 3c: Vent Steam Polariscope Machine with two rotatable cross filters
       this.polariscope.draw(r, this.time);
@@ -902,6 +906,27 @@
         ctx.fillStyle = POLARITIES[0].color;
         ctx.font = "600 12px 'Segoe UI', system-ui, sans-serif";
         ctx.fillText(`PRESSURE: CALM (${this.pressureTimer.toFixed(0)}s)`, 24, 134);
+      }
+
+      if (room.stressTargets) {
+        const alignments = this.map.getStressTargetAlignments(
+          this.polariscope.filter1Deg,
+          this.polariscope.filter2Deg
+        );
+        ctx.font = "700 11px 'Segoe UI', system-ui, sans-serif";
+        for (let i = 0; i < room.stressTargets.length; i++) {
+          const target = room.stressTargets[i];
+          const progress = alignments[target.id] || 0;
+          const state = progress >= 0.8 ? "LOCKED" : `ALIGN ${Math.round(progress * 100)}%`;
+          ctx.fillStyle = progress >= 0.8
+            ? POLARITIES[i].color
+            : COLORS.textMuted;
+          ctx.fillText(
+            `${target.label}: F1 ${target.filter1Deg}° / F2 ${target.filter2Deg}° • ${state}`,
+            24,
+            156 + i * 16
+          );
+        }
       }
 
       // Guided starter level prompt banner
