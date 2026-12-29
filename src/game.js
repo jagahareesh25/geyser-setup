@@ -136,6 +136,7 @@
     destroy() {
       if (this.rafId) global.cancelAnimationFrame(this.rafId);
       this.input.detach();
+      this.audio.destroy();
       this.renderer.destroy();
     }
 
@@ -198,6 +199,7 @@
     update(dt) {
       this.time += dt;
       this.renderer.updateEffects(dt);
+      this.audio.update(dt);
 
       // Global mute toggle
       if (this.input.consumeAction("mute")) {

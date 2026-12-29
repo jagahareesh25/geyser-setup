@@ -127,6 +127,7 @@
     }
 
     update(dt, input, particles, map, stressTargetAlignments = {}) {
+      const wasGrounded = this.grounded;
       this.idleTime += dt;
       this.pulsePhase += dt * 4.2;
       if (this.flipCooldown > 0) this.flipCooldown = Math.max(0, this.flipCooldown - dt);
@@ -192,6 +193,10 @@
         this.vy = 0;
         this.grounded = true;
         this.coyoteTimer = PLAYER.coyoteTime;
+      }
+      if (!wasGrounded && this.grounded && prevFeetY < this.feetY) {
+        this.squashX = 1.14;
+        this.squashY = 0.88;
       }
 
       // Clamp cleanly within the geothermal terrace bounds
@@ -542,6 +547,7 @@
       this.maxHeight = GROUND_Y - 12;
       this.seed = Math.random() * 100;
       this.soundPlayed = false;
+      this.warningSoundPlayed = false;
     }
 
     trigger(polarity, telegraphDuration, eruptDuration) {
@@ -552,6 +558,7 @@
       this.eruptDuration = eruptDuration;
       this.currentHeight = 0;
       this.soundPlayed = false;
+      this.warningSoundPlayed = false;
     }
 
     cancelToCooldown() {
@@ -580,6 +587,10 @@
       const band = POLARITIES[this.polarity];
 
       if (this.state === "telegraph") {
+        if (!isAmbient && !this.warningSoundPlayed) {
+          audio.playSteamWarning(this.polarity);
+          this.warningSoundPlayed = true;
+        }
         if (Math.random() < dt * 16) {
           particles.spawnSpark(
             this.x + (Math.random() - 0.5) * 56,
@@ -1028,7 +1039,7 @@
     }
 
     spawnSpark(x, y, vx, vy, color, life = 0.45, size = 3.2) {
-      if (this.sparks.length > 260) return;
+      if (this.sparks.length >= 260) return;
       this.sparks.push({ x, y, vx, vy, color, life, maxLife: life, size });
     }
 
@@ -1049,7 +1060,7 @@
     }
 
     spawnSteam(x, y, color, scale = 1) {
-      if (this.steam.length > 110) return;
+      if (this.steam.length >= 110) return;
       this.steam.push({
         x,
         y,

@@ -2,6 +2,7 @@
   "use strict";
 
   const App = (global.GeyserApp = global.GeyserApp || {});
+  const MUSIC_NOTES = [293.66, 369.99, 440, 369.99, 329.63, 440, 493.88, 440];
 
   /**
    * Minimal procedural Web Audio synthesizer.
@@ -12,13 +13,17 @@
       this.ctx = null;
       this.muted = false;
       this.unlocked = false;
+      this.musicBus = null;
+      this.ambientSources = [];
+      this.musicStepTimer = 0;
+      this.musicStep = 0;
+      this.steamWarningCooldown = 0;
     }
 
     unlock() {
       if (this.unlocked) {
-        if (this.ctx && this.ctx.state === "suspended") {
-          this.ctx.resume().catch(() => {});
-        }
+        if (this.ctx && this.ctx.state === "suspended") this._resume();
+        else this._startAmbientAudio();
         return;
       }
       const AudioCtx = global.AudioContext || global.webkitAudioContext;
@@ -26,17 +31,125 @@
       try {
         this.ctx = new AudioCtx();
         this.unlocked = true;
+        this._resume();
       } catch {
         this.ctx = null;
       }
     }
 
+    _resume() {
+      if (!this.ctx) return;
+      try {
+        const resumed = this.ctx.state === "suspended"
+          ? this.ctx.resume()
+          : Promise.resolve();
+        resumed.then(() => this._startAmbientAudio()).catch(() => {});
+      } catch {
+        // Audio remains unavailable if the browser blocks resuming its context.
+      }
+    }
+
+    _startAmbientAudio() {
+      if (!this.ctx || this.ctx.state !== "running" || this.musicBus) return;
+      const now = this.ctx.currentTime;
+      const bus = this.ctx.createGain();
+      bus.gain.setValueAtTime(this.muted ? 0 : 0.18, now);
+      bus.connect(this.ctx.destination);
+      this.musicBus = bus;
+
+      for (const voice of [
+        { frequency: 73.42, volume: 0.07, type: "sine" },
+        { frequency: 110, volume: 0.035, type: "triangle" },
+      ]) {
+        const oscillator = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        oscillator.type = voice.type;
+        oscillator.frequency.value = voice.frequency;
+        gain.gain.value = voice.volume;
+        oscillator.connect(gain);
+        gain.connect(bus);
+        oscillator.start(now);
+        this.ambientSources.push(oscillator);
+      }
+
+      const noiseBuffer = this.ctx.createBuffer(1, this.ctx.sampleRate * 2, this.ctx.sampleRate);
+      const noiseData = noiseBuffer.getChannelData(0);
+      for (let i = 0; i < noiseData.length; i++) {
+        noiseData[i] = Math.random() * 2 - 1;
+      }
+
+      const noise = this.ctx.createBufferSource();
+      noise.buffer = noiseBuffer;
+      noise.loop = true;
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.value = 620;
+      const noiseGain = this.ctx.createGain();
+      noiseGain.gain.value = 0.025;
+      noise.connect(filter);
+      filter.connect(noiseGain);
+      noiseGain.connect(bus);
+      noise.start(now);
+      this.ambientSources.push(noise);
+    }
+
+    _setAmbientVolume() {
+      if (!this.ctx || !this.musicBus) return;
+      const now = this.ctx.currentTime;
+      this.musicBus.gain.cancelScheduledValues(now);
+      this.musicBus.gain.setTargetAtTime(this.muted ? 0 : 0.18, now, 0.08);
+    }
+
+    _playMusicNote(frequency, volume) {
+      if (!this.ctx || !this.musicBus || this.muted) return;
+      const now = this.ctx.currentTime;
+      const oscillator = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      oscillator.type = "sine";
+      oscillator.frequency.value = frequency;
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(volume, now + 0.035);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.72);
+      oscillator.connect(gain);
+      gain.connect(this.musicBus);
+      oscillator.start(now);
+      oscillator.stop(now + 0.74);
+    }
+
+    update(dt) {
+      this.steamWarningCooldown = Math.max(0, this.steamWarningCooldown - dt);
+      if (!this.musicBus || this.muted || !this.ctx || this.ctx.state !== "running") return;
+
+      this.musicStepTimer -= dt;
+      if (this.musicStepTimer <= 0) {
+        this._playMusicNote(MUSIC_NOTES[this.musicStep], this.musicStep % 4 === 0 ? 0.07 : 0.045);
+        this.musicStep = (this.musicStep + 1) % MUSIC_NOTES.length;
+        this.musicStepTimer = 0.82;
+      }
+    }
+
+    destroy() {
+      for (const source of this.ambientSources) {
+        try {
+          source.stop();
+        } catch {
+          // A source may already have stopped as the context is closing.
+        }
+      }
+      this.ambientSources.length = 0;
+      if (this.ctx && this.ctx.state !== "closed") {
+        this.ctx.close().catch(() => {});
+      }
+    }
+
     setMuted(muted) {
       this.muted = Boolean(muted);
+      this._setAmbientVolume();
     }
 
     toggleMute() {
       this.muted = !this.muted;
+      this._setAmbientVolume();
       return this.muted;
     }
 
@@ -114,6 +227,13 @@
     playErupt(polarityId) {
       this._noiseBurst(0.28, 0.05, polarityId === 0 ? 1150 : 720);
       this._tone(polarityId === 0 ? 140 : 110, 65, 0.24, "sawtooth", 0.028);
+    }
+
+    playSteamWarning(polarityId) {
+      if (this.steamWarningCooldown > 0) return;
+      this.steamWarningCooldown = 0.85;
+      this._noiseBurst(0.2, 0.022, polarityId === 0 ? 1450 : 900);
+      this._tone(polarityId === 0 ? 320 : 250, 190, 0.26, "sine", 0.022);
     }
 
     playHit() {

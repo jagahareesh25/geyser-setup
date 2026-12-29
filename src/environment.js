@@ -61,7 +61,7 @@
           h: 20 + rng() * 24,
           speed: 5 + rng() * 7,
           alpha: 0.08 + rng() * 0.09,
-          puffs: 4 + Math.floor(rng() * 3),
+          puffs: 3 + Math.floor(rng() * 2),
         });
       }
       return list;
@@ -69,7 +69,7 @@
 
     _createMotes(rng) {
       const list = [];
-      for (let i = 0; i < 34; i++) {
+      for (let i = 0; i < 28; i++) {
         list.push({
           x: rng() * WIDTH,
           y: 120 + rng() * (GROUND_Y - 160),
@@ -87,7 +87,7 @@
 
     _createRipples(rng) {
       const list = [];
-      for (let i = 0; i < 18; i++) {
+      for (let i = 0; i < 14; i++) {
         list.push({
           x: 80 + rng() * (WIDTH - 160),
           y: GROUND_Y + 24 + rng() * 56,
@@ -606,8 +606,8 @@
       // Distant valley fumaroles softly puffing pale steam plumes
       ctx.save();
       for (const f of this.fumaroles) {
-        for (let i = 0; i < 6; i++) {
-          const cycle = (time * f.speed * 0.35 + f.phase + i / 6) % 1;
+        for (let i = 0; i < 4; i++) {
+          const cycle = (time * f.speed * 0.35 + f.phase + i / 4) % 1;
           const drift = Math.sin(cycle * Math.PI * 2 + f.phase) * 14 + cycle * 32;
           const px = f.x + drift;
           const py = f.y - cycle * 110 * f.scale;
@@ -630,10 +630,10 @@
       // Horizontal rolling valley mist banks
       ctx.save();
       for (const band of this.mistBands) {
-        for (let i = 0; i < 5; i++) {
+        for (let i = 0; i < 4; i++) {
           const span = WIDTH + 480;
           const mx =
-            ((i * (span / 5) + time * band.speed + band.phase * 70) % span + span) % span - 240;
+            ((i * (span / 4) + time * band.speed + band.phase * 70) % span + span) % span - 240;
           const my = band.y + Math.sin(time * 0.35 + i + band.phase) * 8;
           const rx = 210 + (i % 2) * 80;
           const ry = band.h * 0.52;
