@@ -19,13 +19,19 @@
       this.y = GROUND_WALK_Y - 12;
       this.filter1Deg = 0;   // Polarizer angle (0°..360°)
       this.filter2Deg = 90;  // Analyzer angle (starts crossed at 90°)
-      this.rotateSpeed = 120; // deg/sec
+      this.vel1 = 0;         // Smooth angular velocity (deg/s)
+      this.vel2 = 0;
+      this.angularAccel = 620;
+      this.maxAngularSpeed = 165;
+      this.angularDamping = 8.5;
       this.steamIntensity = 0;
     }
 
     reset() {
       this.filter1Deg = 0;
       this.filter2Deg = 90;
+      this.vel1 = 0;
+      this.vel2 = 0;
       this.steamIntensity = 0;
     }
 
@@ -57,20 +63,41 @@
       return Math.pow(Math.cos(rad), 2);
     }
 
+    /**
+     * Stress-line visibility [0..1] driven by crossed-filter angle:
+     * 0.0 when parallel (0° / 180°), peaking at 1.0 when crossed at 90°.
+     */
+    getStressVisibility() {
+      return this.getCrossFactor();
+    }
+
     update(dt, input, vents) {
       const f1Dir = input.getFilter1Rotate();
       const f2Dir = input.getFilter2Rotate();
       const wheelDelta = input.consumeWheel();
 
+      // Smooth angular acceleration & exponential damping for Filter 1
       if (f1Dir !== 0) {
-        this.filter1Deg = this._normDeg(this.filter1Deg + f1Dir * this.rotateSpeed * dt);
+        this.vel1 += f1Dir * this.angularAccel * dt;
+      } else {
+        this.vel1 *= Math.exp(-this.angularDamping * dt);
+        if (Math.abs(this.vel1) < 1) this.vel1 = 0;
+      }
+      this.vel1 = Math.max(-this.maxAngularSpeed, Math.min(this.maxAngularSpeed, this.vel1));
+      this.filter1Deg = this._normDeg(this.filter1Deg + this.vel1 * dt);
+
+      // Smooth angular acceleration & damping for Filter 2 (+ mouse wheel impulse)
+      if (wheelDelta !== 0) {
+        this.vel2 += Math.sign(wheelDelta) * 140;
       }
       if (f2Dir !== 0) {
-        this.filter2Deg = this._normDeg(this.filter2Deg + f2Dir * this.rotateSpeed * dt);
+        this.vel2 += f2Dir * this.angularAccel * dt;
+      } else {
+        this.vel2 *= Math.exp(-this.angularDamping * dt);
+        if (Math.abs(this.vel2) < 1) this.vel2 = 0;
       }
-      if (wheelDelta !== 0) {
-        this.filter2Deg = this._normDeg(this.filter2Deg + Math.sign(wheelDelta) * 12);
-      }
+      this.vel2 = Math.max(-this.maxAngularSpeed, Math.min(this.maxAngularSpeed, this.vel2));
+      this.filter2Deg = this._normDeg(this.filter2Deg + this.vel2 * dt);
 
       // Measure nearby vent steam passing through the polariscope stage
       let activeSteam = 0;
@@ -148,6 +175,54 @@
       const stateLabel = cross > 0.85 ? "CROSSED 90°" : trans > 0.85 ? "PARALLEL 0°" : `Δ${Math.round(this.getDeltaDeg())}°`;
       ctx.fillText(`POLARISCOPE • ${stateLabel}`, cx, cy - 48);
 
+      ctx.restore();
+    }
+
+    /**
+     * Draws photoelastic stress lines (isochromatics & principal stress contours)
+     * across active/telegraphing vent steam. Visibility scales directly with
+     * getStressVisibility() so rotating the cross filters reveals or hides them.
+     */
+    drawStressLines(renderer, vents, time) {
+      const vis = this.getStressVisibility();
+      if (vis < 0.03) return;
+
+      const ctx = renderer.ctx;
+      const orientRad = ((this.filter1Deg + this.filter2Deg) * 0.5 * Math.PI) / 180;
+
+      ctx.save();
+      ctx.globalCompositeOperation = "screen";
+
+      for (const vent of vents) {
+        if (vent.state !== "erupting" && vent.state !== "telegraph") continue;
+        const height = vent.state === "erupting" ? vent.currentHeight : 220;
+        if (height < 40) continue;
+
+        const band = POLARITIES[vent.polarity];
+        const baseAlpha = vis * (vent.state === "erupting" ? 0.68 : 0.34);
+        const topY = vent.y - height;
+
+        // Curved photoelastic stress contour bands rising through the steam column
+        for (let i = 0; i < 4; i++) {
+          const phase = time * 3.4 + i * 1.4 + vent.seed;
+          const xOff = Math.sin(phase + orientRad) * 22;
+          ctx.globalAlpha = baseAlpha * (0.55 + 0.45 * Math.sin(phase));
+          ctx.strokeStyle = i % 2 === 0 ? band.core : COLORS.prismEdge;
+          ctx.lineWidth = 1.8;
+
+          ctx.beginPath();
+          ctx.moveTo(vent.x - 18 + xOff * 0.4, vent.y - 16);
+          ctx.bezierCurveTo(
+            vent.x + 26 + xOff,
+            vent.y - height * 0.33,
+            vent.x - 26 - xOff,
+            vent.y - height * 0.66,
+            vent.x + xOff * 0.5,
+            topY + 24
+          );
+          ctx.stroke();
+        }
+      }
       ctx.restore();
     }
 

@@ -568,6 +568,9 @@
         vent.drawPlume(r, this.time);
       }
 
+      // Layer 1b: Angle-dependent photoelastic stress lines in vent steam
+      this.polariscope.drawStressLines(r, this.vents, this.time);
+
       // Layer 2: Soft steam wisps
       this.particles.drawSteam(ctx);
 
